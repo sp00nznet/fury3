@@ -72,21 +72,22 @@ recompilation eats for breakfast.
 
 ## Status
 
-🟢 **Phase 1 — Disassembly: complete.** IDA-verified function recovery done:
-**1,932 functions**, of which **739 are real game code** to lift (~234 KB); the rest
-is recognised CRT (shim) and thunks. None larger than 3.2 KB. See [docs/PHASE1.md](docs/PHASE1.md)
-and the [progress log](#progress-log).
+🟢 **Phase 2 — Classification: complete.** The 739 functions are now mapped: the
+entire OS-porting surface is just **58 "glue" functions** (12 render, 7 audio, 2
+input, 28 window, 9 io); **26** are the FPU-dense 3D-math core; the hot path and CRT
+skip-list are identified. See [docs/PHASE2.md](docs/PHASE2.md) and the
+[progress log](#progress-log).
 
 ```
-[##########------------------------------]  Phase 1 / 8   ·  Disassembled, classifying next
+[###############-------------------------]  Phase 2 / 8   ·  Mapped, lifting next
 ```
 
 | Phase | What | State |
 |------:|------|:-----:|
 | 0 | Reconnaissance — PE analysis, import map, engine ID | ✅ done |
 | 1 | Disassembly — IDA + disasm32 function recovery | ✅ done |
-| 2 | Classification — call graph, subsystems, hot path | ⬜ next |
-| 3 | Lift to C — `lift32` over the 739 real functions | ⬜ |
+| 2 | Classification — call graph, subsystems, hot path | ✅ done |
+| 3 | Lift to C — `lift32` over the 739 real functions | ⬜ next |
 | 4 | Shim layer — GDI/USER/KERNEL/WINMM → SDL2 | ⬜ |
 | 5 | Build & link — it compiles, it links | ⬜ |
 | 6 | Bring-up — window opens, main loop ticks | ⬜ |
@@ -153,6 +154,24 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-12 — Phase 2: mapped, and the shim boundary is tiny
+Built the call graph + import-usage + FPU-density map from IDA and classified all
+739 real functions. Full writeup in [docs/PHASE2.md](docs/PHASE2.md).
+
+- **Only 58 functions touch the OS at all** — 12 render, 7 audio, 2 input, 28 window,
+  9 io. That 58-function ring is the *entire* porting surface; the other 681 are
+  self-contained computation.
+- **26 functions are the FPU-dense 3D-math core** (the `0x42Axxx`/`0x42Exxx` cluster
+  looks like one vector/matrix module — `0x42E250` is 87% FPU ops).
+- Hot path found: `0x41AEC0` (a 41-byte leaf called 77×) and `0x4317B0` (the
+  2nd-largest function *and* called 29× — the main per-frame update).
+- Caught an **MSVC `/INCREMENTAL` build**: 721 jump-thunks were hiding the real call
+  graph; collapsing them revealed the true fan-in.
+- **100 functions are indirect-dispatch-only** (function-pointer tables) — Phase 3
+  must recover those tables. CRT skip-list locked: 313 funcs we shim, never lift.
+- Tooling pushed to pcrecomp: new `ida/ida_xrefs.py` (call graph + imports + FPU).
+- Next: Phase 3 — start lifting, math core and hot leaves first.
 
 ### 2026-06-12 — Phase 1: disassembled, and it's small
 Ran two passes over `.text`: pcrecomp's `disasm32` (portable baseline) and IDA Pro 9.1
