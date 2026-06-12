@@ -72,14 +72,15 @@ recompilation eats for breakfast.
 
 ## Status
 
-🟢 **Phase 4 — Shim layer + runtime: complete. It links and runs.** The runtime
-(register model, PE image loader, dispatch) + **160 import bridges** link with the
-1,932 lifted functions into a single **1.9 MB `fury3.exe`** that initializes cleanly
-and executes the recompiled entry point. See [docs/PHASE4.md](docs/PHASE4.md) and the
-[progress log](#progress-log).
+🟡 **Phase 6 — Bring-up: in progress. The CRT runs.** After fixing two fundamental
+lifter bugs (`fs:` segments, `ret` stack cleanup), the recompiled binary now executes
+the **entire MSVC CRT startup** — heap init, I/O, command-line/env setup, `_initterm`
+tables — hundreds of instructions and dozens of API calls deep. It exits cleanly via
+`ExitProcess(0)` just before the game's `WinMain`. See [docs/PHASE6.md](docs/PHASE6.md)
+and the [progress log](#progress-log).
 
 ```
-[##########################--------------]  Phase 4–5 / 8  ·  Links & inits, bring-up next
+[##############################----------]  Phase 6 / 8  ·  CRT runs; reaching WinMain next
 ```
 
 | Phase | What | State |
@@ -90,7 +91,7 @@ and executes the recompiled entry point. See [docs/PHASE4.md](docs/PHASE4.md) an
 | 3 | Lift to C — 1,932 funcs → C, compiles to objects | ✅ done |
 | 4 | Shim layer — runtime + 160 import bridges | ✅ done |
 | 5 | Build & link — single exe, 0 errors | ✅ done |
-| 6 | Bring-up — get past CRT startup → window/main loop | ⬜ next |
+| 6 | Bring-up — CRT startup runs; reach `WinMain` next | 🟡 wip |
 | 7 | First pixels — the renderer draws a frame | ⬜ |
 | 8 | Playable — you can fly the first canyon | ⬜ |
 
@@ -154,6 +155,24 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-12 — Phase 6: the C runtime runs
+Debugged the recompiled entry point from its first faulting instruction all the way
+through MSVC CRT startup. Full writeup in [docs/PHASE6.md](docs/PHASE6.md).
+
+- Fixed **two fundamental lifter bugs** (both pushed to pcrecomp):
+  1. `fs:`/`gs:` segment overrides were dropped → `fs:[0]` lifted to `MEM32(0)` (null).
+     Now routed through a runtime `FS_BASE` pointing at a simulated TIB.
+  2. `ret` never popped the return address → ESP drifted 4 bytes per call until the
+     dummy sentinel got read as an argument (caught a `VirtualAlloc(0xDEAD1000)`!).
+- Built a CRT-bootstrap shim layer: a 128 MB simulated heap (page-aligned bump
+  allocator behind `VirtualAlloc`/`GlobalAlloc`) + ~22 hand-written shims (command
+  line, environment, std handles, module path, `ExitProcess`).
+- Result: the binary now runs the **entire CRT startup** — heap init, `_ioinit`,
+  argv/env, `_initterm` initializer tables — and exits cleanly via `ExitProcess(0)`.
+- `WinMain` (`sub_0040BA90`) confirmed *not yet* entered (runtime hook never fires);
+  a CRT-init path diverts to `exit()` just before the WinMain call. That's the next
+  target. Mapped the full startup → WinMain → exit chain for the next session.
 
 ### 2026-06-12 — Phase 4: it links, and the runtime boots
 Wrapped the lifted code in a runtime and shimmed every import. Full writeup in

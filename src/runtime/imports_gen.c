@@ -48,38 +48,28 @@ static void imp_GetDeviceCaps(void) { IMPORT_STUB("GetDeviceCaps"); RET(0); STDR
 static void imp_GetStockObject(void) { IMPORT_STUB("GetStockObject"); RET(1); STDRET(1); }
 /* KERNEL32.dll!lstrcpyA  (2 args) */
 static void imp_lstrcpyA(void) { IMPORT_STUB("lstrcpyA"); RET(0); STDRET(2); }
-/* KERNEL32.dll!GlobalAlloc  (2 args) */
-static void imp_GlobalAlloc(void) { IMPORT_STUB("GlobalAlloc"); RET(1); STDRET(2); }
-/* KERNEL32.dll!GlobalLock  (1 args) */
-static void imp_GlobalLock(void) { IMPORT_STUB("GlobalLock"); RET(1); STDRET(1); }
+extern void imp_GlobalAlloc(void);  /* KERNEL32.dll!GlobalAlloc - hand-written in shims_impl.c */
+extern void imp_GlobalLock(void);  /* KERNEL32.dll!GlobalLock - hand-written in shims_impl.c */
 /* KERNEL32.dll!FindResourceA  (3 args) */
 static void imp_FindResourceA(void) { IMPORT_STUB("FindResourceA"); RET(1); STDRET(3); }
 /* KERNEL32.dll!lstrlenA  (1 args) */
 static void imp_lstrlenA(void) { IMPORT_STUB("lstrlenA"); RET(0); STDRET(1); }
-/* KERNEL32.dll!GlobalFree  (1 args) */
-static void imp_GlobalFree(void) { IMPORT_STUB("GlobalFree"); RET(0); STDRET(1); }
+extern void imp_GlobalFree(void);  /* KERNEL32.dll!GlobalFree - hand-written in shims_impl.c */
 /* KERNEL32.dll!WritePrivateProfileStringA  (4 args) */
 static void imp_WritePrivateProfileStringA(void) { IMPORT_STUB("WritePrivateProfileStringA"); RET(0); STDRET(4); }
 /* KERNEL32.dll!GetPrivateProfileStringA  (6 args) */
 static void imp_GetPrivateProfileStringA(void) { IMPORT_STUB("GetPrivateProfileStringA"); RET(0); STDRET(6); }
 /* KERNEL32.dll!GetPrivateProfileIntA  (4 args) */
 static void imp_GetPrivateProfileIntA(void) { IMPORT_STUB("GetPrivateProfileIntA"); RET(0); STDRET(4); }
-/* KERNEL32.dll!GetModuleHandleA  (1 args) */
-static void imp_GetModuleHandleA(void) { IMPORT_STUB("GetModuleHandleA"); RET(1); STDRET(1); }
-/* KERNEL32.dll!GetCurrentDirectoryA  (2 args) */
-static void imp_GetCurrentDirectoryA(void) { IMPORT_STUB("GetCurrentDirectoryA"); RET(0); STDRET(2); }
-/* KERNEL32.dll!GetModuleFileNameA  (3 args) */
-static void imp_GetModuleFileNameA(void) { IMPORT_STUB("GetModuleFileNameA"); RET(0); STDRET(3); }
+extern void imp_GetModuleHandleA(void);  /* KERNEL32.dll!GetModuleHandleA - hand-written in shims_impl.c */
+extern void imp_GetCurrentDirectoryA(void);  /* KERNEL32.dll!GetCurrentDirectoryA - hand-written in shims_impl.c */
+extern void imp_GetModuleFileNameA(void);  /* KERNEL32.dll!GetModuleFileNameA - hand-written in shims_impl.c */
 /* KERNEL32.dll!SetCurrentDirectoryA  (1 args) */
 static void imp_SetCurrentDirectoryA(void) { IMPORT_STUB("SetCurrentDirectoryA"); RET(0); STDRET(1); }
-/* KERNEL32.dll!GetVersion  (0 args) */
-static void imp_GetVersion(void) { IMPORT_STUB("GetVersion"); RET(1); STDRET(0); }
-/* KERNEL32.dll!GlobalMemoryStatus  (1 args) */
-static void imp_GlobalMemoryStatus(void) { IMPORT_STUB("GlobalMemoryStatus"); RET(0); STDRET(1); }
-/* KERNEL32.dll!LoadLibraryA  (1 args) */
-static void imp_LoadLibraryA(void) { IMPORT_STUB("LoadLibraryA"); RET(0); STDRET(1); }
-/* KERNEL32.dll!GetProcAddress  (2 args) */
-static void imp_GetProcAddress(void) { IMPORT_STUB("GetProcAddress"); RET(0); STDRET(2); }
+extern void imp_GetVersion(void);  /* KERNEL32.dll!GetVersion - hand-written in shims_impl.c */
+extern void imp_GlobalMemoryStatus(void);  /* KERNEL32.dll!GlobalMemoryStatus - hand-written in shims_impl.c */
+extern void imp_LoadLibraryA(void);  /* KERNEL32.dll!LoadLibraryA - hand-written in shims_impl.c */
+extern void imp_GetProcAddress(void);  /* KERNEL32.dll!GetProcAddress - hand-written in shims_impl.c */
 /* KERNEL32.dll!CreateThread  (6 args) */
 static void imp_CreateThread(void) { IMPORT_STUB("CreateThread"); RET(0); STDRET(6); }
 /* KERNEL32.dll!SetThreadPriority  (2 args) */
@@ -90,32 +80,24 @@ static void imp_GetCurrentProcess(void) { IMPORT_STUB("GetCurrentProcess"); RET(
 static void imp_LoadModule(void) { IMPORT_STUB("LoadModule"); RET(0); STDRET(2); }
 /* KERNEL32.dll!FreeLibrary  (1 args) */
 static void imp_FreeLibrary(void) { IMPORT_STUB("FreeLibrary"); RET(0); STDRET(1); }
-/* KERNEL32.dll!ExitProcess  (1 args) */
-static void imp_ExitProcess(void) { IMPORT_STUB("ExitProcess"); RET(0); STDRET(1); }
+extern void imp_ExitProcess(void);  /* KERNEL32.dll!ExitProcess - hand-written in shims_impl.c */
 /* KERNEL32.dll!LoadResource  (2 args) */
 static void imp_LoadResource(void) { IMPORT_STUB("LoadResource"); RET(1); STDRET(2); }
 /* KERNEL32.dll!LockResource  (1 args) */
 static void imp_LockResource(void) { IMPORT_STUB("LockResource"); RET(1); STDRET(1); }
 /* KERNEL32.dll!MultiByteToWideChar  (6 args) */
 static void imp_MultiByteToWideChar(void) { IMPORT_STUB("MultiByteToWideChar"); RET(0); STDRET(6); }
-/* KERNEL32.dll!GetFileType  (1 args) */
-static void imp_GetFileType(void) { IMPORT_STUB("GetFileType"); RET(0); STDRET(1); }
-/* KERNEL32.dll!GetStdHandle  (1 args) */
-static void imp_GetStdHandle(void) { IMPORT_STUB("GetStdHandle"); RET(1); STDRET(1); }
-/* KERNEL32.dll!VirtualAlloc  (4 args) */
-static void imp_VirtualAlloc(void) { IMPORT_STUB("VirtualAlloc"); RET(0); STDRET(4); }
-/* KERNEL32.dll!VirtualFree  (3 args) */
-static void imp_VirtualFree(void) { IMPORT_STUB("VirtualFree"); RET(0); STDRET(3); }
+extern void imp_GetFileType(void);  /* KERNEL32.dll!GetFileType - hand-written in shims_impl.c */
+extern void imp_GetStdHandle(void);  /* KERNEL32.dll!GetStdHandle - hand-written in shims_impl.c */
+extern void imp_VirtualAlloc(void);  /* KERNEL32.dll!VirtualAlloc - hand-written in shims_impl.c */
+extern void imp_VirtualFree(void);  /* KERNEL32.dll!VirtualFree - hand-written in shims_impl.c */
 /* KERNEL32.dll!ReadFile  (5 args) */
 static void imp_ReadFile(void) { IMPORT_STUB("ReadFile"); RET(0); STDRET(5); }
 /* KERNEL32.dll!CloseHandle  (1 args) */
 static void imp_CloseHandle(void) { IMPORT_STUB("CloseHandle"); RET(0); STDRET(1); }
-/* KERNEL32.dll!GetCommandLineA  (0 args) */
-static void imp_GetCommandLineA(void) { IMPORT_STUB("GetCommandLineA"); RET(0); STDRET(0); }
-/* KERNEL32.dll!GetEnvironmentStrings  (0 args) */
-static void imp_GetEnvironmentStrings(void) { IMPORT_STUB("GetEnvironmentStrings"); RET(0); STDRET(0); }
-/* KERNEL32.dll!GetStartupInfoA  (1 args) */
-static void imp_GetStartupInfoA(void) { IMPORT_STUB("GetStartupInfoA"); RET(0); STDRET(1); }
+extern void imp_GetCommandLineA(void);  /* KERNEL32.dll!GetCommandLineA - hand-written in shims_impl.c */
+extern void imp_GetEnvironmentStrings(void);  /* KERNEL32.dll!GetEnvironmentStrings - hand-written in shims_impl.c */
+extern void imp_GetStartupInfoA(void);  /* KERNEL32.dll!GetStartupInfoA - hand-written in shims_impl.c */
 /* KERNEL32.dll!DeleteFileA  (1 args) */
 static void imp_DeleteFileA(void) { IMPORT_STUB("DeleteFileA"); RET(0); STDRET(1); }
 /* KERNEL32.dll!GetLastError  (0 args) */
@@ -124,18 +106,13 @@ static void imp_GetLastError(void) { IMPORT_STUB("GetLastError"); RET(0); STDRET
 static void imp_RtlUnwind(void) { IMPORT_STUB("RtlUnwind"); RET(0); STDRET(4); }
 /* KERNEL32.dll!WideCharToMultiByte  (8 args) */
 static void imp_WideCharToMultiByte(void) { IMPORT_STUB("WideCharToMultiByte"); RET(0); STDRET(8); }
-/* KERNEL32.dll!WriteFile  (5 args) */
-static void imp_WriteFile(void) { IMPORT_STUB("WriteFile"); RET(0); STDRET(5); }
+extern void imp_WriteFile(void);  /* KERNEL32.dll!WriteFile - hand-written in shims_impl.c */
 /* KERNEL32.dll!UnhandledExceptionFilter  (1 args) */
 static void imp_UnhandledExceptionFilter(void) { IMPORT_STUB("UnhandledExceptionFilter"); RET(0); STDRET(1); }
-/* KERNEL32.dll!GetACP  (0 args) */
-static void imp_GetACP(void) { IMPORT_STUB("GetACP"); RET(0); STDRET(0); }
-/* KERNEL32.dll!GetOEMCP  (0 args) */
-static void imp_GetOEMCP(void) { IMPORT_STUB("GetOEMCP"); RET(0); STDRET(0); }
-/* KERNEL32.dll!GetCPInfo  (2 args) */
-static void imp_GetCPInfo(void) { IMPORT_STUB("GetCPInfo"); RET(0); STDRET(2); }
-/* KERNEL32.dll!SetStdHandle  (2 args) */
-static void imp_SetStdHandle(void) { IMPORT_STUB("SetStdHandle"); RET(0); STDRET(2); }
+extern void imp_GetACP(void);  /* KERNEL32.dll!GetACP - hand-written in shims_impl.c */
+extern void imp_GetOEMCP(void);  /* KERNEL32.dll!GetOEMCP - hand-written in shims_impl.c */
+extern void imp_GetCPInfo(void);  /* KERNEL32.dll!GetCPInfo - hand-written in shims_impl.c */
+extern void imp_SetStdHandle(void);  /* KERNEL32.dll!SetStdHandle - hand-written in shims_impl.c */
 /* KERNEL32.dll!FlushFileBuffers  (1 args) */
 static void imp_FlushFileBuffers(void) { IMPORT_STUB("FlushFileBuffers"); RET(0); STDRET(1); }
 /* KERNEL32.dll!CreateFileA  (7 args) */

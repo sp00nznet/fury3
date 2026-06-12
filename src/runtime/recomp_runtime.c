@@ -24,6 +24,8 @@ uint32_t g_ebx = 0, g_esi = 0, g_edi = 0;
 uint16_t g_seg_cs = 0, g_seg_ds = 0, g_seg_es = 0;
 uint16_t g_seg_fs = 0, g_seg_gs = 0, g_seg_ss = 0;
 ptrdiff_t g_mem_base = 0;
+uint32_t g_fs_base = 0;  /* simulated TIB base (set in setup) */
+uint32_t g_gs_base = 0;
 
 uint32_t g_icall_trace[ICALL_TRACE_SIZE] = {0};
 uint32_t g_icall_trace_idx = 0;
@@ -33,9 +35,37 @@ uint32_t g_icall_count = 0;
 #define FURY3_IMAGE_BASE 0x00400000u
 #define FURY3_STACK_BASE 0x00200000u
 #define FURY3_STACK_SIZE 0x00100000u  /* 1 MB */
+#define FURY3_TIB_BASE   0x00100000u  /* simulated TIB/TEB (1 page) */
+#define FURY3_TIB_SIZE   0x00001000u
+#define FURY3_HEAP_BASE  0x10000000u  /* simulated heap (shim allocations) */
+#define FURY3_HEAP_SIZE  0x08000000u  /* 128 MB */
 
 static void* g_image_view = NULL;
 static void* g_stack_view = NULL;
+static void* g_tib_view = NULL;
+static void* g_heap_view = NULL;
+static uint32_t g_heap_next = FURY3_HEAP_BASE;
+
+/* Bump-allocate `n` bytes from the simulated heap, `align`-aligned; returns a VA. */
+uint32_t shim_alloc_aligned(uint32_t n, uint32_t align) {
+    uint32_t mask = align - 1u;
+    uint32_t va = (g_heap_next + mask) & ~mask;
+    g_heap_next = va + ((n + 15u) & ~15u);
+    if (g_heap_next > FURY3_HEAP_BASE + FURY3_HEAP_SIZE) {
+        fprintf(stderr, "[shim_alloc] OUT OF SIMULATED HEAP\n");
+        return 0;
+    }
+    return va;
+}
+uint32_t shim_alloc(uint32_t n) { return shim_alloc_aligned(n, 16); }
+
+/* Copy a host C string into simulated memory; returns its VA. */
+uint32_t shim_strdup(const char* s) {
+    uint32_t n = (uint32_t)strlen(s) + 1;
+    uint32_t va = shim_alloc(n);
+    if (va) memcpy((void*)(uintptr_t)ADDR(va), s, n);
+    return va;
+}
 
 /* The recompiled entry point (CRT startup -> WinMain). From PE: EP RVA 0x53081. */
 extern void sub_00453081(void);
@@ -54,7 +84,16 @@ recomp_func_t recomp_lookup(uint32_t va) {
     }
     return NULL;
 }
-recomp_func_t recomp_lookup_manual(uint32_t va) { (void)va; return NULL; }
+/* Bring-up instrumentation: log when the game's WinMain is dispatched. */
+extern void sub_0040BA90(void);
+static void trace_winmain(void) {
+    fprintf(stderr, "\n[BRINGUP] >>> game WinMain (0x0040BA90) entered <<<\n\n");
+    sub_0040BA90();
+}
+recomp_func_t recomp_lookup_manual(uint32_t va) {
+    if (va == 0x0040BA90u) return trace_winmain;
+    return NULL;
+}
 
 recomp_func_t recomp_lookup_import(uint32_t va) {
     for (uint32_t i = 0; i < fury3_import_bridge_count; i++)
@@ -144,6 +183,24 @@ static int setup(const char* exe) {
                                 MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!g_stack_view) { fprintf(stderr, "FATAL: stack alloc failed\n"); return 0; }
     g_esp = FURY3_STACK_BASE + FURY3_STACK_SIZE - 64;
+
+    /* Simulated TIB so fs:[...] accesses (SEH setup in CRT startup) work.
+     * fs:[0]=SEH chain head (-1 = end), fs:[4]=stack base (top), fs:[8]=stack
+     * limit (bottom), fs:[0x18]=self (linear TEB address). */
+    g_tib_view = VirtualAlloc((void*)(uintptr_t)FURY3_TIB_BASE, FURY3_TIB_SIZE,
+                              MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!g_tib_view) { fprintf(stderr, "FATAL: TIB alloc failed\n"); return 0; }
+    g_fs_base = FURY3_TIB_BASE;
+    MEM32(g_fs_base + 0x00) = 0xFFFFFFFFu;                      /* ExceptionList */
+    MEM32(g_fs_base + 0x04) = FURY3_STACK_BASE + FURY3_STACK_SIZE; /* StackBase   */
+    MEM32(g_fs_base + 0x08) = FURY3_STACK_BASE;                 /* StackLimit    */
+    MEM32(g_fs_base + 0x18) = g_fs_base;                        /* Self          */
+
+    /* Simulated heap for shim allocations (GlobalAlloc/VirtualAlloc/CRT). */
+    g_heap_view = VirtualAlloc((void*)(uintptr_t)FURY3_HEAP_BASE, FURY3_HEAP_SIZE,
+                               MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!g_heap_view) { fprintf(stderr, "FATAL: heap alloc failed\n"); return 0; }
+    g_heap_next = FURY3_HEAP_BASE;
 
     /* Self-patch IAT slots so both call paths resolve through the bridge table:
      *   direct : RECOMP_ICALL(slot_va)         -> lookup_import(slot_va)

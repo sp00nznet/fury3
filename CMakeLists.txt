@@ -19,8 +19,13 @@ file(GLOB GEN_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/recomp/gen/reco
 add_executable(fury3
   src/runtime/recomp_runtime.c
   src/runtime/imports_gen.c
+  src/runtime/shims_impl.c
   ${GEN_SOURCES}
 )
+
+# Use a benign (0) dummy return address so a stray stack leak can't become a
+# multi-gigabyte size argument during bring-up.
+target_compile_definitions(fury3 PRIVATE RECOMP_RETADDR=0u)
 
 target_include_directories(fury3 PRIVATE
   src/recomp

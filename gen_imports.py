@@ -57,6 +57,17 @@ ARGC = {
  'GetSaveFileNameA':1,'CommDlgExtendedError':0,'GetOpenFileNameA':1,
 }
 
+# Imports with hand-written bodies in src/runtime/shims_impl.c. The generator
+# emits an `extern` declaration for these instead of a stub, so the bridge table
+# points at the real implementation.
+MANUAL = {
+ 'GetVersion','GetCommandLineA','GetModuleFileNameA','GetModuleHandleA','GetStartupInfoA',
+ 'GetStdHandle','GetFileType','GetACP','GetOEMCP','GetCPInfo','GetEnvironmentStrings',
+ 'VirtualAlloc','VirtualFree','GlobalAlloc','GlobalLock','GlobalFree','GlobalMemoryStatus',
+ 'LoadLibraryA','GetProcAddress','WriteFile','SetStdHandle','GetCurrentDirectoryA',
+ 'ExitProcess',
+}
+
 # Shims that should return a non-zero "success/handle" default so early init code
 # that checks the return value keeps going. (Stubs still — just friendlier defaults.)
 NONZERO_DEFAULT = {
@@ -94,6 +105,9 @@ def main():
         if name in seen:        # same name imported twice -> reuse shim
             continue
         seen[name] = fn
+        if name in MANUAL:
+            L.append(f'extern void {fn}(void);  /* {dll}!{name} - hand-written in shims_impl.c */')
+            continue
         L.append(f'/* {dll}!{name}  ({argc} args) */')
         L.append(f'static void {fn}(void) {{ IMPORT_STUB("{name}"); RET({ret}); STDRET({argc}); }}')
     L.append('')
