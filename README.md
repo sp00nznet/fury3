@@ -72,14 +72,13 @@ recompilation eats for breakfast.
 
 ## Status
 
-🟢 **Phase 2 — Classification: complete.** The 739 functions are now mapped: the
-entire OS-porting surface is just **58 "glue" functions** (12 render, 7 audio, 2
-input, 28 window, 9 io); **26** are the FPU-dense 3D-math core; the hot path and CRT
-skip-list are identified. See [docs/PHASE2.md](docs/PHASE2.md) and the
-[progress log](#progress-log).
+🟢 **Phase 3 — Lift to C: complete.** All **1,932 functions lifted to 124,518 lines
+of C with 0 lift errors**, and the whole body **compiles to objects with 0 errors**
+(6/6 translation units, 5.5 MB). Dispatch table generated for indirect calls. See
+[docs/PHASE3.md](docs/PHASE3.md) and the [progress log](#progress-log).
 
 ```
-[###############-------------------------]  Phase 2 / 8   ·  Mapped, lifting next
+[####################--------------------]  Phase 3 / 8   ·  Lifted & compiling, shimming next
 ```
 
 | Phase | What | State |
@@ -87,8 +86,8 @@ skip-list are identified. See [docs/PHASE2.md](docs/PHASE2.md) and the
 | 0 | Reconnaissance — PE analysis, import map, engine ID | ✅ done |
 | 1 | Disassembly — IDA + disasm32 function recovery | ✅ done |
 | 2 | Classification — call graph, subsystems, hot path | ✅ done |
-| 3 | Lift to C — `lift32` over the 739 real functions | ⬜ next |
-| 4 | Shim layer — GDI/USER/KERNEL/WINMM → SDL2 | ⬜ |
+| 3 | Lift to C — 1,932 funcs → C, compiles to objects | ✅ done |
+| 4 | Shim layer — GDI/USER/KERNEL/WINMM → SDL2 | ⬜ next |
 | 5 | Build & link — it compiles, it links | ⬜ |
 | 6 | Bring-up — window opens, main loop ticks | ⬜ |
 | 7 | First pixels — the renderer draws a frame | ⬜ |
@@ -154,6 +153,22 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-12 — Phase 3: 1,932 functions become 124K lines of compiling C
+Lifted the whole binary. Full writeup in [docs/PHASE3.md](docs/PHASE3.md).
+
+- **1,932 functions → 124,518 lines of C, 0 lift errors**, ~1 second. Driver
+  (`run_lift.py`) seeds from IDA's exact `[start,end)` bounds, so no decode bleeds
+  across data-in-code.
+- **All 6 translation units compile to objects, 0 errors** (5.5 MB of object code).
+- Generated a **1,932-entry dispatch table** so indirect `call [ptr]` sites (incl.
+  the 100 function-pointer-dispatched funcs from Phase 2) resolve at runtime.
+- Import calls are left as `RECOMP_ICALL(<IAT slot>)` — Phase 4 fills those 160 slots
+  with SDL2 shims. The lift boundary lands exactly where we want it.
+- Found & fixed a real pcrecomp runtime bug: the lifter emits a two-arg `POP32(sp,
+  dest)` for `pop [mem]` that the runtime header never defined. Added it, pushed back.
+- Not running yet (no runtime/loader/shims) — but the bulk artifact is done.
+- Next: Phase 4 — the SDL2 shim layer + runtime, toward a first link.
 
 ### 2026-06-12 — Phase 2: mapped, and the shim boundary is tiny
 Built the call graph + import-usage + FPU-density map from IDA and classified all
