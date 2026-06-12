@@ -93,6 +93,76 @@ void imp_GlobalMemoryStatus(void) { /* (LPMEMORYSTATUS) - 32 bytes */
     RET(0); STDRET(1);
 }
 
+/* ============================================================
+ * Host-shimmed CRT functions (declared in the generated dispatch, defined here).
+ * These replace lifted library code whose internals aren't worth debugging.
+ * ============================================================ */
+
+/* _sprintf(char *buf, const char *fmt, ...)  — sub_00450AE7.
+ * cdecl/varargs: at entry [esp]=dummy ret, [esp+4]=buf, [esp+8]=fmt, args follow.
+ * Reads the format + args from simulated memory, formats each conversion with the
+ * host CRT, and writes the result into the simulated dest buffer. Returns length
+ * in EAX and pops only the dummy return address (caller cleans the varargs). */
+void sub_00450AE7(void) {
+    uint32_t buf = MEM32(g_esp + 4);
+    uint32_t fmt = MEM32(g_esp + 8);
+    uint32_t ap  = g_esp + 12;          /* first vararg */
+    uint32_t out = buf;
+    char spec[64]; char tmp[1024]; char hoststr[2048];
+
+    for (uint32_t f = fmt; MEM8(f); ) {
+        char c = (char)MEM8(f++);
+        if (c != '%') { MEM8(out++) = (uint8_t)c; continue; }
+        /* copy the whole conversion spec into `spec`, capturing '*' width/prec */
+        int si = 0; spec[si++] = '%';
+        int star_args = 0; uint32_t starv[2] = {0,0};
+        for (;;) {
+            char d = (char)MEM8(f++);
+            if (si < (int)sizeof(spec) - 2) spec[si++] = d;
+            if (d == '*') { starv[star_args < 2 ? star_args : 1] = MEM32(ap); ap += 4; star_args++; continue; }
+            if (d == '%' || d == 'c' || d == 's' || d == 'd' || d == 'i' || d == 'u' ||
+                d == 'x' || d == 'X' || d == 'o' || d == 'p' || d == 'e' || d == 'E' ||
+                d == 'f' || d == 'g' || d == 'G' || d == 0) break;
+            /* else: flags/width/precision/length-modifier -> keep scanning */
+        }
+        spec[si] = 0;
+        char conv = spec[si - 1];
+        /* strip an 'l'/'h' length modifier the host doesn't need for 32-bit */
+        for (int k = 0; spec[k]; k++) if (spec[k] == 'l' || spec[k] == 'h') {
+            for (int j = k; spec[j]; j++) spec[j] = spec[j + 1];
+            k--;
+        }
+        if (conv == '%') { MEM8(out++) = '%'; continue; }
+
+        int n = 0;
+        if (conv == 's') {
+            uint32_t sva = MEM32(ap); ap += 4;
+            uint32_t h = 0;
+            while (h < sizeof(hoststr) - 1 && MEM8(sva + h)) { hoststr[h] = (char)MEM8(sva + h); h++; }
+            hoststr[h] = 0;
+            if (star_args == 2) n = snprintf(tmp, sizeof(tmp), spec, starv[0], starv[1], hoststr);
+            else if (star_args == 1) n = snprintf(tmp, sizeof(tmp), spec, starv[0], hoststr);
+            else n = snprintf(tmp, sizeof(tmp), spec, hoststr);
+        } else if (conv == 'c') {
+            uint32_t v = MEM32(ap); ap += 4;
+            n = snprintf(tmp, sizeof(tmp), spec, (int)(v & 0xFF));
+        } else if (conv == 'e' || conv == 'E' || conv == 'f' || conv == 'g' || conv == 'G') {
+            /* doubles are 8 bytes on the stack */
+            union { uint64_t u; double d; } u; u.u = MEM32(ap) | ((uint64_t)MEM32(ap + 4) << 32); ap += 8;
+            n = snprintf(tmp, sizeof(tmp), spec, u.d);
+        } else { /* d i u x X o p */
+            uint32_t v = MEM32(ap); ap += 4;
+            if (star_args == 2) n = snprintf(tmp, sizeof(tmp), spec, starv[0], starv[1], v);
+            else if (star_args == 1) n = snprintf(tmp, sizeof(tmp), spec, starv[0], v);
+            else n = snprintf(tmp, sizeof(tmp), spec, v);
+        }
+        for (int k = 0; k < n && k < (int)sizeof(tmp); k++) MEM8(out++) = (uint8_t)tmp[k];
+    }
+    MEM8(out) = 0;
+    RET(out - buf);
+    g_esp += 4;          /* pop dummy ret only (cdecl: caller cleans args) */
+}
+
 /* ---- dynamic loading (no real DLLs; report failure cleanly) ---- */
 void imp_LoadLibraryA(void)  { RET(0); STDRET(1); }
 void imp_GetProcAddress(void){ RET(0); STDRET(2); }

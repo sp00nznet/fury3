@@ -24,6 +24,15 @@ from capstone.x86 import X86_OP_IMM
 
 COND_JUMPS = {'je','jne','jz','jnz','ja','jae','jb','jbe','jg','jge','jl','jle',
               'js','jns','jo','jno','jp','jnp','jcxz','jecxz'}
+
+# CRT functions we replace with hand-written host shims (src/runtime/shims_impl.c)
+# instead of lifting. Their gnarly state-machine internals (e.g. _output's format
+# parser) are well-understood library code -- shimming to the host CRT is more
+# robust than debugging the lift. run_lift emits an extern decl; the body is
+# hand-written and the dispatch table still points at it.
+HOST_SHIM = {
+    0x00450AE7,  # _sprintf
+}
 FPU_CMP = {'EQ':'==','NE':'!=','B':'<','BE':'<=','A':'>','AE':'>=',
            'L':'<','LE':'<=','G':'>','GE':'>='}
 
@@ -153,6 +162,11 @@ def main():
         end = min(end, ce)
         if end-addr < 1: continue
         name=f'sub_{addr:08X}'
+        if addr in HOST_SHIM:
+            # body provided by hand in shims_impl.c; just declare + register it
+            chunk.append((f'/* {name}: host-shimmed in shims_impl.c */\n'
+                          f'extern void {name}(void);\n', addr, name))
+            all_entries.append((addr,name)); continue
         try:
             insns,leaders=linear_disassemble_function(md, code_data, cs, addr, end)
             if not insns:

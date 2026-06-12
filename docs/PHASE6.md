@@ -52,12 +52,40 @@ we pinned every fault above to an exact function.
 === Access Violation: write to 0x0057C000 ===   (CRT __output / sprintf overrun)
 ```
 
-`WinMain` calls `sprintf(buf, "%s\\%s", moduleDir, "fury3.hlp")`. The lifted
-`__output` runs its format loop (calling `_get_int_arg`/`_write_string`/
-`_write_char`) but doesn't terminate — it writes unbounded output off the end of
-the image. The trace shows a repeating `get_int_arg → write_string → write_char`
-cycle, so the format-state machine isn't advancing/terminating. **That's the next
-target** — a focused per-instruction look at `__output`'s state loop.
+`WinMain` calls `sprintf(buf, "%s\\%s", moduleDir, "fury3.hlp")`. The lifted MSVC
+`__output` state machine (char-class + state tables + a jump table at the function
+end) is gnarly to debug without a debugger, so we **host-shimmed `_sprintf`**
+instead — a clean technique for well-known CRT functions.
+
+### Host-shim mechanism + `sprintf`
+
+`run_lift.py` now has a `HOST_SHIM` set: listed VAs are *not* lifted; the generator
+emits an `extern` decl and the dispatch table points at a hand-written body in
+`shims_impl.c`. `sub_00450AE7` (`_sprintf`) is the first: a mini-`printf` that reads
+the format + varargs from the simulated stack, formats each conversion with the host
+CRT, and writes into simulated memory. This sails past the `__output` overrun.
+
+### Current frontier — WinMain command-line copy
+
+With `sprintf` shimmed, `WinMain` runs further and now overruns in its own
+command-line handling:
+
+```
+[BRINGUP] >>> game WinMain (0x0040BA90) entered <<<
+=== Access Violation: write to 0x0057C000 ===   (WinMain cmdline copy)
+```
+
+`WinMain` copies `lpCmdLine` (stripping `"` quotes) into a global buffer at
+`0x5328C0`, looping `strlen(lpCmdLine)` times. `lpCmdLine` is a heap pointer
+(`~0x10000009`) that isn't NUL-terminated, so the copy runs ~0x49000 bytes off the
+end of the image. Root cause is upstream: the CRT's `argv`/command-line setup
+(`_setargv`) computed `lpCmdLine` pointing into the wrong (or unterminated) heap
+buffer — itself a consequence of our stubbed command-line/heap path.
+
+**Next:** either host-shim the CRT command-line setup, or make `GetCommandLineA` +
+the `argv` path produce a correctly-terminated, well-formed command line so
+`lpCmdLine` is a valid (likely empty) string. Then WinMain proceeds toward
+`RegisterClassA`/`CreateWindowExA` — the first window (Phase 7).
 
 ---
 

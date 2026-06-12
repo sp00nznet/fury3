@@ -175,6 +175,15 @@ Pushed from CRT-init all the way into the game's own entry point. Details in
 - Now faulting inside the CRT `sprintf` (`__output`) WinMain calls — its format loop
   doesn't terminate and overruns. Next: a per-instruction look at that state loop.
 
+### 2026-06-12 — Phase 6: host-shimmed sprintf; into WinMain's own code
+- Added a **host-shim mechanism** (`run_lift.py` `HOST_SHIM` set): listed CRT funcs
+  aren't lifted — the dispatch points at a hand-written body in `shims_impl.c`.
+- First shim: **`_sprintf`** — a mini-`printf` reading varargs from the simulated
+  stack and formatting via the host CRT. Sails past the `__output` overrun.
+- WinMain now runs further and overruns in its **own command-line copy** —
+  `lpCmdLine` is a non-NUL-terminated heap pointer (the CRT's `_setargv`/cmdline
+  path, built on our stubbed command line). That's the next target before the window.
+
 ### 2026-06-12 — Phase 6: the C runtime runs
 Debugged the recompiled entry point from its first faulting instruction all the way
 through MSVC CRT startup. Full writeup in [docs/PHASE6.md](docs/PHASE6.md).
