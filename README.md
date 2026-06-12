@@ -72,19 +72,21 @@ recompilation eats for breakfast.
 
 ## Status
 
-🟢 **Phase 0 — Reconnaissance: complete.** Target chosen, binary characterized, OS
-surface mapped, pipeline selected. See the [progress log](#progress-log) below.
+🟢 **Phase 1 — Disassembly: complete.** IDA-verified function recovery done:
+**1,932 functions**, of which **739 are real game code** to lift (~234 KB); the rest
+is recognised CRT (shim) and thunks. None larger than 3.2 KB. See [docs/PHASE1.md](docs/PHASE1.md)
+and the [progress log](#progress-log).
 
 ```
-[####------------------------------------]  Phase 0 / 8   ·  Recon done, lifting next
+[##########------------------------------]  Phase 1 / 8   ·  Disassembled, classifying next
 ```
 
 | Phase | What | State |
 |------:|------|:-----:|
 | 0 | Reconnaissance — PE analysis, import map, engine ID | ✅ done |
-| 1 | Disassembly — recursive-descent over `.text` | ⬜ |
-| 2 | Function recovery — boundaries, call graph, leaves | ⬜ |
-| 3 | Lift to C — `lift32` over recovered functions | ⬜ |
+| 1 | Disassembly — IDA + disasm32 function recovery | ✅ done |
+| 2 | Classification — call graph, subsystems, hot path | ⬜ next |
+| 3 | Lift to C — `lift32` over the 739 real functions | ⬜ |
 | 4 | Shim layer — GDI/USER/KERNEL/WINMM → SDL2 | ⬜ |
 | 5 | Build & link — it compiles, it links | ⬜ |
 | 6 | Bring-up — window opens, main loop ticks | ⬜ |
@@ -151,6 +153,21 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-12 — Phase 1: disassembled, and it's small
+Ran two passes over `.text`: pcrecomp's `disasm32` (portable baseline) and IDA Pro 9.1
+headless (authoritative). Full writeup in [docs/PHASE1.md](docs/PHASE1.md).
+
+- IDA recovered **1,932 functions** / 86,782 instruction heads. `.text` is 383 KB but
+  only ~297 KB is code — the rest is data-in-code (jump tables, palettes, string
+  tables) split across 1,086 ranges. This is why we trust IDA over a linear sweep.
+- The real workload is **739 hand-written functions (~234 KB)**. The other ~1,200 are
+  FLIRT-recognised CRT (313 — we *shim* these) and thunks (881 — trivial).
+- **No function is larger than 3.2 KB.** The engine core lives in ~272 medium/large
+  functions; the rest lift almost mechanically. This is a small, friendly target.
+- Tooling pushed back to pcrecomp: gave `disasm32` a real CLI + honest coverage math,
+  and added `ida/ida_funcs.py` (function catalog with FLIRT/thunk flags).
+- Next: Phase 2 — call graph from the entry point, sort the 739 into subsystems.
 
 ### 2026-06-11 — Phase 0: it's Fury³
 Surveyed ~1,080 Windows 3.x/9x titles for the next recomp target. Shortlisted five,

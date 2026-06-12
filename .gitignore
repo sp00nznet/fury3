@@ -20,6 +20,10 @@ build/
 # --- Generated lift output (large; regenerated from the binary) ---
 src/recomp/gen/
 
+# --- Derived analysis artifacts (regenerated from your binary; not redistributed) ---
+analysis/*.json
+analysis/*.csv
+
 # --- Editor / OS cruft ---
 .vs/
 .vscode/
