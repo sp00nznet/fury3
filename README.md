@@ -1,0 +1,175 @@
+# Fury³ — Static Recompilation
+
+```
+   ███████╗██╗   ██╗██████╗ ██╗   ██╗██████╗
+   ██╔════╝██║   ██║██╔══██╗╚██╗ ██╔╝╚════██╗
+   █████╗  ██║   ██║██████╔╝ ╚████╔╝  █████╔╝
+   ██╔══╝  ██║   ██║██╔══██╗  ╚██╔╝   ╚═══██╗
+   ██║     ╚██████╔╝██║  ██║   ██║   ██████╔╝
+   ╚═╝      ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚═════╝
+        outrun the fury · 1995 · reborn
+```
+
+**A from-the-binary static recompilation of _Fury³_ (1995) — Microsoft's Windows 95
+launch-era arcade flight shooter — into clean, native, modern C.**
+
+No DOSBox. No Win32s. No emulation. We disassemble the original 645 KB executable,
+lift it to C, shim its handful of OS calls onto SDL2, and rebuild it as a real
+program you can compile and run on Windows 11, Linux, or a Raspberry Pi.
+
+> Part of the [pcrecomp](https://github.com/sp00nznet) family of PC static-recompilation
+> projects (civ · elfish · gta · recoil · crimsonskies · black & white · …).
+
+---
+
+## Why Fury³?
+
+Fury³ was Microsoft's flagship game for the Windows 95 era — a six-degrees-of-freedom
+canyon-blasting shooter built by **Terminal Reality** on the same voxel-landscape
+"fury" engine that powered _Terminal Velocity_ and later _Hellbender_. It came on the
+disc that taught a generation of PCs what "multimedia" meant. Then Win32s, GDI, and
+`waveOut` aged out from under it, and it became a pain to run.
+
+But here's the thing that makes it a *perfect* recompilation target — we cracked open
+the binary and it is **astonishingly clean**:
+
+| | |
+|---|---|
+| **Format** | PE32, i386, Windows GUI |
+| **Size** | 645,120 bytes — a single self-contained `FURY3.EXE` |
+| **Code** | ~383 KB in `.text` (one `.text` section, no packing, no DRM) |
+| **Linker** | Microsoft Link 2.55 (1995) — early, predictable codegen |
+| **Built** | 1995-08-14 — three weeks before Windows 95 shipped |
+| **OS surface** | **160 imports across just 5 DLLs** |
+
+And those five DLLs are the whole story:
+
+```
+GDI32     →  CreateDIBSection + StretchBlt          the entire renderer is a
+             SetDIBColorTable + CreatePalette        software rasterizer that draws
+                                                      into a memory DIB, then blits it
+USER32    →  window, message loop, keyboard/mouse    input + window
+KERNEL32  →  file I/O, memory, GetPrivateProfile*    files + the .INI config
+WINMM     →  waveOut* (raw PCM streaming)            audio
+comdlg32  →  GetOpenFileName  (3 calls)              load/save dialog
+```
+
+There is **no DirectDraw, no WinG, no DCI, no DirectSound** — nothing exotic. The 3D
+engine renders the world into an off-screen 8-bit DIB and `StretchBlt`s it to the
+window. That means the *entire* operating-system dependency of this game maps onto a
+few hundred lines of SDL2:
+
+- the DIB framebuffer → an `SDL_Texture` we upload each frame
+- the palette → `SDL_SetPaletteColors`
+- `waveOut` PCM → `SDL_AudioStream`
+- the message loop → `SDL_PollEvent`
+
+The hard part of the game — the renderer, the physics, the AI, the mission logic —
+is *self-contained 386 code with no OS entanglement*. That's exactly what static
+recompilation eats for breakfast.
+
+---
+
+## Status
+
+🟢 **Phase 0 — Reconnaissance: complete.** Target chosen, binary characterized, OS
+surface mapped, pipeline selected. See the [progress log](#progress-log) below.
+
+```
+[####------------------------------------]  Phase 0 / 8   ·  Recon done, lifting next
+```
+
+| Phase | What | State |
+|------:|------|:-----:|
+| 0 | Reconnaissance — PE analysis, import map, engine ID | ✅ done |
+| 1 | Disassembly — recursive-descent over `.text` | ⬜ |
+| 2 | Function recovery — boundaries, call graph, leaves | ⬜ |
+| 3 | Lift to C — `lift32` over recovered functions | ⬜ |
+| 4 | Shim layer — GDI/USER/KERNEL/WINMM → SDL2 | ⬜ |
+| 5 | Build & link — it compiles, it links | ⬜ |
+| 6 | Bring-up — window opens, main loop ticks | ⬜ |
+| 7 | First pixels — the renderer draws a frame | ⬜ |
+| 8 | Playable — you can fly the first canyon | ⬜ |
+
+---
+
+## How it works
+
+This repo doesn't ship game assets — bring your own original `FURY3.EXE` and data
+files. What lives here is the machinery that turns that binary into source:
+
+```
+fury3/
+  analysis/        the target binary + raw analysis artifacts
+  config/          pe_analysis.json and pipeline configuration
+  docs/            PLAN.md — the full approach, phase by phase
+  src/             (generated) lifted C + hand-written shims   ← coming in Phase 3
+  runtime/         (vendored) recomp32 + SDL2 compat from pcrecomp
+  CMakeLists.txt   (coming in Phase 5)
+```
+
+The recompilation pipeline, all from the shared [pcrecomp toolbox](https://github.com/sp00nznet):
+
+```
+FURY3.EXE
+   │  pe_analyze.py            ← Phase 0 (done): sections, imports, entry point
+   ▼
+   │  disasm32.py              ← Phase 1: recursive-descent x86-32 disassembly
+   ▼
+   │  callgraph + bounds       ← Phase 2: function recovery, classification
+   ▼
+   │  lift32.py                ← Phase 3: x86 → readable C, one function at a time
+   ▼
+   │  compat/ (GDI→SDL2 …)     ← Phase 4: replace the 5 DLLs with a thin shim
+   ▼
+CMake + your C compiler        ← Phase 5+: build, link, run
+```
+
+Read the full battle plan in **[docs/PLAN.md](docs/PLAN.md)**.
+
+---
+
+## Building
+
+> Nothing to build *yet* — we're at Phase 0. This section fills in at Phase 5.
+> Watch the [progress log](#progress-log).
+
+When it's ready it'll be the usual:
+
+```bash
+cmake -B build -DFURY3_EXE=/path/to/your/FURY3.EXE
+cmake --build build
+./build/fury3
+```
+
+You will need to provide your own legally-obtained copy of Fury³. This project
+contains **no** copyrighted game code or assets — only tools and the transformations
+we apply to *your* binary.
+
+---
+
+## Progress log
+
+Newest first. This is the running diary of the recompilation.
+
+### 2026-06-11 — Phase 0: it's Fury³
+Surveyed ~1,080 Windows 3.x/9x titles for the next recomp target. Shortlisted five,
+picked Fury³. Ran `pe_analyze` on `FURY3.EXE`:
+
+- Single 645 KB PE32, i386, one un-packed `.text` (383 KB of code), no DRM.
+- **160 imports, 5 DLLs**: GDI32 (20), KERNEL32 (61), USER32 (60), WINMM (16), comdlg32 (3).
+- Renderer is a software rasterizer → 8-bit DIB → `StretchBlt`. No DirectX anywhere.
+- Verdict: about the cleanest OS surface a 1995 commercial 3D game could possibly have.
+  Pipeline locked: `disasm32 → lift32 → SDL2 compat`. Onward to Phase 1.
+
+---
+
+## License
+
+Tooling and original code in this repo: MIT. _Fury³_ and all its assets are property
+of their respective owners; none are included here. This is a preservation and
+interoperability project.
+
+---
+
+*"everything old is new again." — built with stubbornness by [sp00nznet](https://github.com/sp00nznet)*

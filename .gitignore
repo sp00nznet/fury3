@@ -1,0 +1,28 @@
+# --- Original game binary & assets: NEVER commit (copyright) ---
+*.EXE
+*.exe
+*.DLL
+*.dll
+analysis/FURY3.EXE
+*.zip
+*.iso
+*.bin
+
+# --- Build output ---
+build/
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+*.ilk
+
+# --- Generated lift output (large; regenerated from the binary) ---
+src/recomp/gen/
+
+# --- Editor / OS cruft ---
+.vs/
+.vscode/
+*.user
+Thumbs.db
+.DS_Store
