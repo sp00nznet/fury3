@@ -72,13 +72,14 @@ recompilation eats for breakfast.
 
 ## Status
 
-🟢 **Phase 3 — Lift to C: complete.** All **1,932 functions lifted to 124,518 lines
-of C with 0 lift errors**, and the whole body **compiles to objects with 0 errors**
-(6/6 translation units, 5.5 MB). Dispatch table generated for indirect calls. See
-[docs/PHASE3.md](docs/PHASE3.md) and the [progress log](#progress-log).
+🟢 **Phase 4 — Shim layer + runtime: complete. It links and runs.** The runtime
+(register model, PE image loader, dispatch) + **160 import bridges** link with the
+1,932 lifted functions into a single **1.9 MB `fury3.exe`** that initializes cleanly
+and executes the recompiled entry point. See [docs/PHASE4.md](docs/PHASE4.md) and the
+[progress log](#progress-log).
 
 ```
-[####################--------------------]  Phase 3 / 8   ·  Lifted & compiling, shimming next
+[##########################--------------]  Phase 4–5 / 8  ·  Links & inits, bring-up next
 ```
 
 | Phase | What | State |
@@ -87,9 +88,9 @@ of C with 0 lift errors**, and the whole body **compiles to objects with 0 error
 | 1 | Disassembly — IDA + disasm32 function recovery | ✅ done |
 | 2 | Classification — call graph, subsystems, hot path | ✅ done |
 | 3 | Lift to C — 1,932 funcs → C, compiles to objects | ✅ done |
-| 4 | Shim layer — GDI/USER/KERNEL/WINMM → SDL2 | ⬜ next |
-| 5 | Build & link — it compiles, it links | ⬜ |
-| 6 | Bring-up — window opens, main loop ticks | ⬜ |
+| 4 | Shim layer — runtime + 160 import bridges | ✅ done |
+| 5 | Build & link — single exe, 0 errors | ✅ done |
+| 6 | Bring-up — get past CRT startup → window/main loop | ⬜ next |
 | 7 | First pixels — the renderer draws a frame | ⬜ |
 | 8 | Playable — you can fly the first canyon | ⬜ |
 
@@ -153,6 +154,24 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-12 — Phase 4: it links, and the runtime boots
+Wrapped the lifted code in a runtime and shimmed every import. Full writeup in
+[docs/PHASE4.md](docs/PHASE4.md).
+
+- Built the runtime: register model, a **PE loader that maps the original image at
+  0x00400000** (host linked high at 0x70000000 so the VA range is free → 1:1 mapping,
+  `MEM32(va)` reads real bytes), a 1 MB simulated stack, and dispatch + VEH.
+- Generated **160 import bridges** (GDI/KERNEL/USER/WINMM/comdlg32) — stack-correct
+  stdcall stubs that keep the simulated stack balanced. `gen_imports.py` carries each
+  API's arg count.
+- The IAT self-patch trick: write each slot's own VA into it so both `RECOMP_ICALL`
+  (direct) and `RECOMP_ITAIL(MEM32(slot))` (thunked) resolve to the same bridge.
+- **It links** — runtime + 160 bridges + 1,932 functions → one 1.9 MB exe, 0 errors.
+  **It initializes** — image mapped, 1932-fn dispatch + 160 bridges live.
+- `--run` calls the recompiled entry point: it executes lifted code and faults early
+  in CRT startup (`fs:`/TIB access is the likely culprit) — that's the Phase 6 target.
+- Next: Phase 6 — debug CRT startup, reach `WinMain`, open a window.
 
 ### 2026-06-12 — Phase 3: 1,932 functions become 124K lines of compiling C
 Lifted the whole binary. Full writeup in [docs/PHASE3.md](docs/PHASE3.md).
