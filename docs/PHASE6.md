@@ -1,10 +1,69 @@
 # Phase 6 — Bring-up (in progress)
 
-**Status: 🟡 in progress (2026-06-12).** The recompiled binary now executes the
-entire MSVC CRT startup. It terminates cleanly via `ExitProcess(0)` during CRT
-init, just before the game's `WinMain`. No window yet — but we went from *faulting
-on the very first instruction* to *running hundreds of instructions and dozens of
-API calls deep into the C runtime*.
+**Status: 🟡 in progress (2026-06-12). `WinMain` is reached.** After fixing four
+fundamental lifter bugs, the recompiled binary runs the whole MSVC CRT startup
+*and enters the game's `WinMain`* (`sub_0040BA90`), which executes real init
+(current-directory, module-path, building its help-file path). It currently faults
+inside the CRT `sprintf` (`__output`) that `WinMain` calls — a format loop that
+doesn't terminate. We went from *faulting on the very first instruction* to *inside
+the game's own entry point*.
+
+## Update — reaching WinMain (two more lifter fixes)
+
+Two more general lifter bugs, found pushing through CRT init into WinMain:
+
+### 4. Conditions read clobbered operands (flag snapshots)
+
+A `jcc` reads flags from an earlier `cmp`/`test`/`sub`/…, but the lifter stored the
+operand *expressions* and re-evaluated them at the jump. Any instruction in between
+that wrote an operand corrupted the condition. The exact case that blocked us:
+
+```c
+RECOMP_ICALL(...VirtualAlloc...);
+eax = 0;                            /* mov eax, 0 */
+if (TEST_NZ(eax, eax)) goto ...;   /* jne -- tested eax AFTER it was zeroed! */
+```
+
+Fixed by snapshotting flag operands into `_flag_a`/`_flag_b` temporaries at the
+flag-setter, so the condition is immune to intervening writes. (Pushed to pcrecomp.)
+
+### 5. Intra-function jump tables (switch statements)
+
+A `switch` lifts to an indirect `jmp [table + i*4]` → `RECOMP_ITAIL(<runtime va>)`,
+but the global dispatch only knows *function entries* — it can't jump to a label
+*inside* the current function, so the switch broke (e.g. the `sprintf` state
+machine). Fix (in `run_lift.py`): any function containing an indirect jump gets a
+label on **every** instruction plus a local dispatch — a standard-C `switch` over
+all those labels (`goto`), falling back to the global `RECOMP_ITAIL` only for real
+cross-function tail calls. Jump tables now resolve.
+
+### Function-entry tracer
+
+Added `RECOMP_ENTER(va)` (no-op unless `-DRECOMP_TRACE`): each lifted function
+records its VA into a ring buffer, dumped on a crash or `ExitProcess`. With no
+working debugger (the MSYS2 gdb is missing a DLL) this is our backtrace — it's how
+we pinned every fault above to an exact function.
+
+### Where it stands
+
+```
+[BRINGUP] >>> game WinMain (0x0040BA90) entered <<<
+[import-stub] SetCurrentDirectoryA
+=== Access Violation: write to 0x0057C000 ===   (CRT __output / sprintf overrun)
+```
+
+`WinMain` calls `sprintf(buf, "%s\\%s", moduleDir, "fury3.hlp")`. The lifted
+`__output` runs its format loop (calling `_get_int_arg`/`_write_string`/
+`_write_char`) but doesn't terminate — it writes unbounded output off the end of
+the image. The trace shows a repeating `get_int_arg → write_string → write_char`
+cycle, so the format-state machine isn't advancing/terminating. **That's the next
+target** — a focused per-instruction look at `__output`'s state loop.
+
+---
+
+## Original Phase 6 writeup (CRT startup)
+
+The recompiled binary executes the entire MSVC CRT startup.
 
 ## Where we started
 

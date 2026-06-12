@@ -64,20 +64,51 @@ def linear_disassemble_function(md, code_data, code_start, func_start, func_end)
 
 
 def lift_function_linear(lifter, name, instructions, leaders):
+    va = name[4:] if name.startswith('sub_') else '0'
     lines=[f'void {name}(void) {{',
            '    uint32_t ebp = 0;','    double _st[8] = {0};','    int _fp_top = 0;',
            '    int _fpu_cmp = 0;','    uint32_t _cf = 0;','    int _df = 1;',
-           '    uint16_t _fpu_cw = 0x037F;','']
+           '    uint16_t _fpu_cw = 0x037F;','    uint32_t _flag_a = 0, _flag_b = 0;',
+           '    uint32_t _itail_tgt = 0;',
+           f'    RECOMP_ENTER(0x{va}u);','']
     lifter._flag_state=None
+    # If the function has an indirect jump (jump table / switch), a computed
+    # target can land on ANY instruction in it -- so label every instruction so
+    # the local dispatch below can reach it. Otherwise just label block leaders.
+    has_indirect = any(i.is_uncond_jump and i.get_branch_target() is None
+                       for i in instructions)
     for insn in instructions:
-        if insn.address in leaders: lines.append(f'L_{insn.address:08X}:')
+        if has_indirect or insn.address in leaders:
+            lines.append(f'L_{insn.address:08X}:')
         for line in lifter.lift_instruction(insn): lines.append(f'    {line}')
     if instructions and not instructions[-1].is_ret:
         lines.append('    return; /* end of function */')
+
+    # Intra-function indirect jumps (jump tables / switch statements) lift to
+    # RECOMP_ITAIL(<runtime expr>), but the dispatch table only knows function
+    # entries -- it can't resolve a label *inside* this function, so the switch
+    # breaks. Route indirect ITAILs through a local label dispatch first: a
+    # standard-C switch over every label in this function (goto), falling back to
+    # the global RECOMP_ITAIL for genuine cross-function tail calls.
+    indirect = [i for i,l in enumerate(lines)
+                if 'RECOMP_ITAIL(' in l and 'RECOMP_ITAIL(0x' not in l]
     body = '\n'.join(lines)
-    defined = set(re.findall(r'(?m)^\s*(L_[0-9A-Fa-f]{8})\s*:', body))
-    refed = set(re.findall(r'goto\s+(L_[0-9A-Fa-f]{8})', body))
-    for lbl in sorted(refed - defined):
+    defined = sorted(set(re.findall(r'(?m)^\s*(L_[0-9A-Fa-f]{8})\s*:', body)))
+    if indirect and defined:
+        for i in indirect:
+            m = re.search(r'RECOMP_ITAIL\((.+?)\);\s*return;', lines[i])
+            if m:
+                lines[i] = (f'    {{ _itail_tgt = (uint32_t)({m.group(1)}); '
+                            f'goto _ljump; }}')
+        lines.append('  _ljump:')
+        lines.append('    switch (_itail_tgt) {')
+        for lbl in defined:
+            lines.append(f'      case 0x{int(lbl[2:],16):08X}u: goto {lbl};')
+        lines.append('      default: RECOMP_ITAIL(_itail_tgt); return;')
+        lines.append('    }')
+
+    refed = set(re.findall(r'goto\s+(L_[0-9A-Fa-f]{8})', '\n'.join(lines)))
+    for lbl in sorted(refed - set(defined)):
         lines.append(f'    {lbl}: RECOMP_ITAIL(0x{int(lbl[2:],16):08X}u); return;')
     lines.append('}')
     out = '\n'.join(lines)

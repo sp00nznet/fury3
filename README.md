@@ -72,15 +72,15 @@ recompilation eats for breakfast.
 
 ## Status
 
-🟡 **Phase 6 — Bring-up: in progress. The CRT runs.** After fixing two fundamental
-lifter bugs (`fs:` segments, `ret` stack cleanup), the recompiled binary now executes
-the **entire MSVC CRT startup** — heap init, I/O, command-line/env setup, `_initterm`
-tables — hundreds of instructions and dozens of API calls deep. It exits cleanly via
-`ExitProcess(0)` just before the game's `WinMain`. See [docs/PHASE6.md](docs/PHASE6.md)
-and the [progress log](#progress-log).
+🟡 **Phase 6 — Bring-up: in progress. `WinMain` is reached.** After fixing **four**
+fundamental lifter bugs (`fs:` segments, `ret` stack cleanup, flag-operand snapshots,
+intra-function jump tables), the recompiled binary runs the **entire MSVC CRT startup
+and enters the game's `WinMain`**, which executes real init. It now faults inside the
+CRT `sprintf` WinMain calls (a format loop that doesn't terminate) — the next target.
+See [docs/PHASE6.md](docs/PHASE6.md) and the [progress log](#progress-log).
 
 ```
-[##############################----------]  Phase 6 / 8  ·  CRT runs; reaching WinMain next
+[################################--------]  Phase 6 / 8  ·  Inside WinMain; chasing a CRT sprintf bug
 ```
 
 | Phase | What | State |
@@ -155,6 +155,25 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-12 — Phase 6: WinMain reached
+Pushed from CRT-init all the way into the game's own entry point. Details in
+[docs/PHASE6.md](docs/PHASE6.md).
+
+- Fixed **two more fundamental lifter bugs** (both general, beyond Fury3):
+  4. **Conditions read clobbered operands** — a `jcc` re-evaluated the flag operands
+     at jump time, so `test eax,eax; mov eax,0; jne` tested the *zeroed* eax. Now the
+     flag operands are snapshotted into temps at the flag-setter. (Pushed to pcrecomp.)
+  5. **Intra-function jump tables** (switch statements) — an indirect `jmp [table]`
+     lifted to a global tail-call the dispatch couldn't resolve to a label *inside*
+     the function. Now functions with indirect jumps get a per-function local-label
+     `switch` dispatch; jump tables resolve.
+- Added a **function-entry tracer** (`RECOMP_ENTER`, `-DRECOMP_TRACE`) — our backtrace,
+  since the local gdb is broken. It pinned every fault to an exact function.
+- Result: **`WinMain` (`sub_0040BA90`) is entered** and runs real init (current dir,
+  module path, building its help-file path).
+- Now faulting inside the CRT `sprintf` (`__output`) WinMain calls — its format loop
+  doesn't terminate and overruns. Next: a per-instruction look at that state loop.
 
 ### 2026-06-12 — Phase 6: the C runtime runs
 Debugged the recompiled entry point from its first faulting instruction all the way

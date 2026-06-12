@@ -31,6 +31,29 @@ uint32_t g_icall_trace[ICALL_TRACE_SIZE] = {0};
 uint32_t g_icall_trace_idx = 0;
 uint32_t g_icall_count = 0;
 
+/* Function-entry tracer (active with -DRECOMP_TRACE). */
+#ifdef RECOMP_TRACE
+uint32_t g_enter_trace[RECOMP_ENTER_SIZE] = {0};
+uint32_t g_enter_idx = 0;
+void recomp_trace_enter(uint32_t va) {
+    g_enter_trace[g_enter_idx % RECOMP_ENTER_SIZE] = va;
+    g_enter_idx++;
+}
+#endif
+void recomp_dump_trace(const char* why) {
+#ifdef RECOMP_TRACE
+    fprintf(stderr, "\n=== function-entry trace (last 48 before: %s) ===\n", why);
+    uint32_t n = g_enter_idx < 48 ? g_enter_idx : 48;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t idx = (g_enter_idx - n + i) % RECOMP_ENTER_SIZE;
+        fprintf(stderr, "  #%-3u 0x%08X\n", g_enter_idx - n + i, g_enter_trace[idx]);
+    }
+    fprintf(stderr, "  (total function entries: %u)\n", g_enter_idx);
+#else
+    (void)why;
+#endif
+}
+
 /* ---- memory layout ---- */
 #define FURY3_IMAGE_BASE 0x00400000u
 #define FURY3_STACK_BASE 0x00200000u
@@ -119,7 +142,12 @@ static LONG WINAPI veh(EXCEPTION_POINTERS* ep) {
         return EXCEPTION_CONTINUE_SEARCH;
     fprintf(stderr, "\n=== Access Violation at %p ===\n",
             (void*)ep->ExceptionRecord->ExceptionAddress);
+    if (ep->ExceptionRecord->NumberParameters >= 2)
+        fprintf(stderr, "  %s 0x%p\n",
+                ep->ExceptionRecord->ExceptionInformation[0] ? "write to" : "read from",
+                (void*)ep->ExceptionRecord->ExceptionInformation[1]);
     dump_state();
+    recomp_dump_trace("access violation");
     return EXCEPTION_CONTINUE_SEARCH;
 }
 

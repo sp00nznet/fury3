@@ -101,6 +101,7 @@ void imp_GetProcAddress(void){ RET(0); STDRET(2); }
 void imp_ExitProcess(void) {   /* (uExitCode) */
     uint32_t code = ARG(0);
     fprintf(stderr, "\n[ExitProcess] game called ExitProcess(%u) - terminating\n", code);
+    recomp_dump_trace("ExitProcess");
     fflush(stdout); fflush(stderr);
     exit((int)code);
 }
