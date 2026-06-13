@@ -74,10 +74,12 @@ def linear_disassemble_function(md, code_data, code_start, func_start, func_end)
 
 def lift_function_linear(lifter, name, instructions, leaders):
     va = name[4:] if name.startswith('sub_') else '0'
+    # _st/_fp_top/_fpu_cw are GLOBAL (x87 stack is shared across calls) -- see
+    # recomp_types.h. Only per-function scratch is declared here.
     lines=[f'void {name}(void) {{',
-           '    uint32_t ebp = 0;','    double _st[8] = {0};','    int _fp_top = 0;',
+           '    uint32_t ebp = 0;',
            '    int _fpu_cmp = 0;','    uint32_t _cf = 0;','    int _df = 1;',
-           '    uint16_t _fpu_cw = 0x037F;','    uint32_t _flag_a = 0, _flag_b = 0;',
+           '    uint32_t _flag_a = 0, _flag_b = 0;',
            '    uint32_t _itail_tgt = 0;',
            f'    RECOMP_ENTER(0x{va}u);','']
     lifter._flag_state=None

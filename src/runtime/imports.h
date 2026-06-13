@@ -30,6 +30,7 @@
 uint32_t shim_alloc(uint32_t n);
 uint32_t shim_alloc_aligned(uint32_t n, uint32_t align);
 uint32_t shim_strdup(const char* s);
+uint32_t host_millis(void);
 
 /* Generated bridge tables (imports_gen.c). */
 extern const recomp_dispatch_entry_t fury3_import_bridges[];

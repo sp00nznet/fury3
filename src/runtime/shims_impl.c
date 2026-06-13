@@ -163,6 +163,23 @@ void sub_00450AE7(void) {
     g_esp += 4;          /* pop dummy ret only (cdecl: caller cleans args) */
 }
 
+/* ---- diagnostics ---- */
+void imp_MessageBoxA(void) {   /* (hWnd, lpText, lpCaption, uType) */
+    uint32_t text = ARG(1), cap = ARG(2);
+    char t[512], c[128]; uint32_t i;
+    for (i = 0; i < sizeof(t) - 1 && MEM8(text + i); i++) t[i] = (char)MEM8(text + i);
+    t[i] = 0;
+    for (i = 0; i < sizeof(c) - 1 && MEM8(cap + i); i++) c[i] = (char)MEM8(cap + i);
+    c[i] = 0;
+    fprintf(stderr, "\n=== MessageBox [%s] ===\n%s\n=====================\n", c, t);
+    RET(1 /*IDOK*/); STDRET(4);
+}
+
+/* ---- timing: must actually advance or the game's wait loops spin forever ---- */
+void imp_timeGetTime(void)    { RET(host_millis()); STDRET(0); }
+void imp_timeBeginPeriod(void){ RET(0); STDRET(1); }
+void imp_timeEndPeriod(void)  { RET(0); STDRET(1); }
+
 /* ---- dynamic loading (no real DLLs; report failure cleanly) ---- */
 void imp_LoadLibraryA(void)  { RET(0); STDRET(1); }
 void imp_GetProcAddress(void){ RET(0); STDRET(2); }

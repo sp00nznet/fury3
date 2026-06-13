@@ -72,15 +72,17 @@ recompilation eats for breakfast.
 
 ## Status
 
-🟡 **Phase 6 — Bring-up: in progress. `WinMain` is reached.** After fixing **four**
-fundamental lifter bugs (`fs:` segments, `ret` stack cleanup, flag-operand snapshots,
-intra-function jump tables), the recompiled binary runs the **entire MSVC CRT startup
-and enters the game's `WinMain`**, which executes real init. It now faults inside the
-CRT `sprintf` WinMain calls (a format loop that doesn't terminate) — the next target.
-See [docs/PHASE6.md](docs/PHASE6.md) and the [progress log](#progress-log).
+🟢 **Phase 6 — Bring-up: essentially complete. The game boots into its main loop.**
+After fixing **seven** fundamental lifter bugs (`fs:` segments, `ret` stack cleanup,
+flag-operand snapshots, intra-function jump tables, `repne scasb`/`strlen`, and the
+**global x87 FPU stack**), the recompiled binary runs its **entire boot sequence** —
+CRT init → WinMain → `RegisterClassA`/`CreateWindowExA`/`ShowWindow` → frame-timing
+loop → config read → display setup → message loop → sound-thread creation. It now
+faults downstream of **stubbed resource/asset loading** — which is Phase 7. See
+[docs/PHASE6.md](docs/PHASE6.md) and the [progress log](#progress-log).
 
 ```
-[################################--------]  Phase 6 / 8  ·  Inside WinMain; chasing a CRT sprintf bug
+[##################################------]  Phase 6→7 / 8  ·  Boots to main loop; real subsystems next
 ```
 
 | Phase | What | State |
@@ -91,7 +93,8 @@ See [docs/PHASE6.md](docs/PHASE6.md) and the [progress log](#progress-log).
 | 3 | Lift to C — 1,932 funcs → C, compiles to objects | ✅ done |
 | 4 | Shim layer — runtime + 160 import bridges | ✅ done |
 | 5 | Build & link — single exe, 0 errors | ✅ done |
-| 6 | Bring-up — CRT startup runs; reach `WinMain` next | 🟡 wip |
+| 6 | Bring-up — boots through CRT/WinMain/window into main loop | 🟢 ~done |
+| 7 | First pixels — real file/resource I/O + DIB/StretchBlt render | ⬜ next |
 | 7 | First pixels — the renderer draws a frame | ⬜ |
 | 8 | Playable — you can fly the first canyon | ⬜ |
 
@@ -155,6 +158,26 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-13 — Phase 6: it boots into the main loop
+Two more lifter fixes took it from "stuck before the window" to running its whole
+startup. Details in [docs/PHASE6.md](docs/PHASE6.md).
+
+- **`repne scasb` / `strlen` fix** (lifter): the `strlen` idiom was a pre-test loop,
+  so `strlen("")` returned `0xFFFFFFFF` — WinMain's command-line copy ran 300 KB off
+  the image. Fixed to real do-while semantics. This *was* the cmdline overrun.
+- **Global x87 FPU stack** (lifter): `_st`/`_fp_top` were per-function locals, but
+  `__ftol` receives its arg on the FPU stack from the caller — so the frame timer
+  `get_time = (int)(timeGetTime()*1179.648)` was always 0 and the main loop spun
+  forever. Made the FPU stack global. Both pushed to pcrecomp.
+- Implemented a real `timeGetTime` (host ms) + a `MessageBoxA` that prints the game's
+  own diagnostics. Surfaced and fixed: "Cannot load accel!", "Unable to write .INF",
+  "Unable to create sound thread" (stubs now report success).
+- The game now **boots end-to-end**: RegisterClass → CreateWindowExA → ShowWindow →
+  frame loop → config → display setup (GetDeviceCaps/GetDC) → PeekMessage loop →
+  CreateThread — 26 OS APIs deep, into the main loop. **That's seven lifter bugs fixed.**
+- Next (Phase 7): real file/resource I/O so assets load, then the DIB/StretchBlt
+  render path → first pixels.
 
 ### 2026-06-12 — Phase 6: WinMain reached
 Pushed from CRT-init all the way into the game's own entry point. Details in

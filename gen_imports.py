@@ -65,7 +65,7 @@ MANUAL = {
  'GetStdHandle','GetFileType','GetACP','GetOEMCP','GetCPInfo','GetEnvironmentStrings',
  'VirtualAlloc','VirtualFree','GlobalAlloc','GlobalLock','GlobalFree','GlobalMemoryStatus',
  'LoadLibraryA','GetProcAddress','WriteFile','SetStdHandle','GetCurrentDirectoryA',
- 'ExitProcess',
+ 'ExitProcess','MessageBoxA','timeGetTime','timeBeginPeriod','timeEndPeriod',
 }
 
 # Shims that should return a non-zero "success/handle" default so early init code
@@ -75,6 +75,9 @@ NONZERO_DEFAULT = {
  'SelectObject','RegisterClassA','CreateWindowExA','LoadIconA','LoadCursorA','GlobalAlloc','GlobalLock',
  'GetCurrentProcess','GetStdHandle','BeginPaint','GetVersion','SelectPalette','LoadResource','LockResource',
  'FindResourceA','GetSystemMetrics','GetDesktopWindow',
+ # report success so non-fatal startup steps don't abort
+ 'WritePrivateProfileStringA','LoadAcceleratorsA','LoadMenuA','SetTimer','LoadBitmapA',
+ 'CreateCompatibleBitmap','GetDC','RealizePalette','SetDIBColorTable','CreateThread',
 }
 
 def main():

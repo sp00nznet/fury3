@@ -27,6 +27,11 @@ ptrdiff_t g_mem_base = 0;
 uint32_t g_fs_base = 0;  /* simulated TIB base (set in setup) */
 uint32_t g_gs_base = 0;
 
+/* Global x87 FPU stack (shared across all recompiled functions). */
+double   g_st[8] = {0};
+int      g_fp_top = 0;
+uint16_t g_fpu_cw = 0x037F;
+
 uint32_t g_icall_trace[ICALL_TRACE_SIZE] = {0};
 uint32_t g_icall_trace_idx = 0;
 uint32_t g_icall_count = 0;
@@ -38,6 +43,13 @@ uint32_t g_enter_idx = 0;
 void recomp_trace_enter(uint32_t va) {
     g_enter_trace[g_enter_idx % RECOMP_ENTER_SIZE] = va;
     g_enter_idx++;
+    /* Loop watchdog: if we run an absurd number of function entries without
+     * exiting, we're stuck -- dump the recent trace so we can see where. */
+    if (g_enter_idx == 50000000u) {
+        recomp_dump_trace("loop watchdog (50M entries)");
+        fflush(stderr);
+        _Exit(7);
+    }
 }
 #endif
 void recomp_dump_trace(const char* why) {
@@ -82,6 +94,10 @@ uint32_t shim_alloc_aligned(uint32_t n, uint32_t align) {
 }
 uint32_t shim_alloc(uint32_t n) { return shim_alloc_aligned(n, 16); }
 
+/* Milliseconds since runtime start (for timeGetTime/GetTickCount shims). */
+static DWORD g_start_tick = 0;
+uint32_t host_millis(void) { return (uint32_t)(GetTickCount() - g_start_tick); }
+
 /* Copy a host C string into simulated memory; returns its VA. */
 uint32_t shim_strdup(const char* s) {
     uint32_t n = (uint32_t)strlen(s) + 1;
@@ -109,8 +125,21 @@ recomp_func_t recomp_lookup(uint32_t va) {
 }
 /* Bring-up instrumentation: log when the game's WinMain is dispatched. */
 extern void sub_0040BA90(void);
+static void dump_str(const char* tag, uint32_t va) {
+    fprintf(stderr, "  %s = 0x%08X -> \"", tag, va);
+    for (int i = 0; i < 48 && va; i++) {
+        uint8_t c = MEM8(va + i);
+        if (!c) break;
+        fputc(c >= 32 && c < 127 ? c : '.', stderr);
+    }
+    fprintf(stderr, "\"\n");
+}
 static void trace_winmain(void) {
-    fprintf(stderr, "\n[BRINGUP] >>> game WinMain (0x0040BA90) entered <<<\n\n");
+    fprintf(stderr, "\n[BRINGUP] >>> game WinMain (0x0040BA90) entered <<<\n");
+    /* At dispatch, g_esp points at the dummy ret; WinMain args follow. */
+    for (int i = 1; i <= 5; i++)
+        fprintf(stderr, "  arg%d [esp+0x%X] = 0x%08X\n", i, i*4, MEM32(g_esp + i*4));
+    dump_str("arg3(lpCmdLine)", MEM32(g_esp + 0xC));
     sub_0040BA90();
 }
 recomp_func_t recomp_lookup_manual(uint32_t va) {
@@ -250,6 +279,7 @@ int main(int argc, char** argv) {
         printf("usage: %s <path-to-FURY3.EXE> [--run]\n", argv[0]);
         return 2;
     }
+    g_start_tick = GetTickCount();
     AddVectoredExceptionHandler(1, veh);
     if (!setup(argv[1])) return 1;
     printf("[*] runtime initialized.\n");

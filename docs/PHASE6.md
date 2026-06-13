@@ -87,6 +87,66 @@ the `argv` path produce a correctly-terminated, well-formed command line so
 `lpCmdLine` is a valid (likely empty) string. Then WinMain proceeds toward
 `RegisterClassA`/`CreateWindowExA` — the first window (Phase 7).
 
+## Update — the game boots all the way into its main loop
+
+Two more general lifter fixes took it from "stuck before the window" to "running its
+full startup and main loop."
+
+### 6. `repne scasb` / `repe cmpsb` (strlen/strcmp) miscompiled
+
+The `strlen` idiom `repne scasb; not ecx; dec ecx` was lifted as a *pre-test* loop:
+
+```c
+while (ecx && LO8(eax) != MEM8(edi)) { edi += _df; ecx--; }   // WRONG
+```
+
+Real `repne scasb` is a do-while: it processes (and decrements ECX for) the matching
+byte too. For an **empty string** the pre-test version never decrements ECX, so
+`strlen("")` came out as `0xFFFFFFFF` — and WinMain's command-line copy looped ~300 KB
+off the end of the image. Fixed to the correct do-while semantics, with proper ZF for
+a following `je`/`jne`. `lpCmdLine` (empty) now measures 0 and the copy is skipped.
+This was the actual command-line overrun above. (Pushed to pcrecomp.)
+
+### 7. The x87 FPU stack must be GLOBAL, not per-function
+
+The model declared `_st[8]` / `_fp_top` / `_fpu_cw` as **per-function locals**. But
+the x87 stack is a single shared 8-register stack, and CRT helpers like `__ftol`
+*receive their argument on it from the caller*. With per-function stacks, `__ftol`
+saw an empty stack and returned 0 — so the game's frame timer
+(`get_time = (int)(timeGetTime()*1179.648)` via `fild`/`fmul`/`__ftol`) was always 0,
+and the main loop's frame-wait `while (get_time() < target)` spun forever. Made
+`_st`/`_fp_top`/`_fpu_cw` global (`g_st`/`g_fp_top`/`g_fpu_cw`). (Pushed to pcrecomp.)
+
+### How far it boots now
+
+With those fixes plus a real `timeGetTime` (host milliseconds) and friendlier
+success returns for non-fatal startup steps, the recompiled game runs its **entire
+boot sequence**:
+
+```
+WinMain → FindWindow → LoadCursor/Icon → RegisterClassA → CreateWindowExA →
+ShowWindow → LoadAccelerators → [frame-timing loop runs] → reads config
+(GetPrivateProfile*) → display setup (GetDeviceCaps, GetDC) → message loop
+(PeekMessageA) → CreateThread (sound) → ...
+```
+
+26 distinct OS APIs deep, into the game's main loop and subsystem init. The
+`MessageBox` shim surfaced the game's own diagnostics along the way ("Cannot load
+accel!", "Unable to write .INF", "Unable to create sound thread") — each fixed by
+returning success from the relevant stub.
+
+### Current frontier (→ Phase 7)
+
+It now faults on a **null read inside the lifted `__output`**, reached from a
+sprintf-family path with a null `%s` argument — downstream of **stubbed resource /
+asset / file loading** (the game has null pointers where loaded data should be). The
+fix is Phase 7 proper: implement the real subsystems — file/resource I/O so assets
+load, and the DIB/`StretchBlt` render path + palette so frames reach the screen.
+That's where the first pixels come from.
+
+**Phase 6 is essentially complete: the recompiled binary boots end-to-end into its
+main loop.**
+
 ---
 
 ## Original Phase 6 writeup (CRT startup)

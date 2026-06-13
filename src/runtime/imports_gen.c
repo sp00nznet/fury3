@@ -15,7 +15,7 @@ static void imp_SetStretchBltMode(void) { IMPORT_STUB("SetStretchBltMode"); RET(
 /* GDI32.dll!BitBlt  (9 args) */
 static void imp_BitBlt(void) { IMPORT_STUB("BitBlt"); RET(0); STDRET(9); }
 /* GDI32.dll!SetDIBColorTable  (4 args) */
-static void imp_SetDIBColorTable(void) { IMPORT_STUB("SetDIBColorTable"); RET(0); STDRET(4); }
+static void imp_SetDIBColorTable(void) { IMPORT_STUB("SetDIBColorTable"); RET(1); STDRET(4); }
 /* GDI32.dll!CreatePalette  (1 args) */
 static void imp_CreatePalette(void) { IMPORT_STUB("CreatePalette"); RET(1); STDRET(1); }
 /* GDI32.dll!GetSystemPaletteEntries  (4 args) */
@@ -39,7 +39,7 @@ static void imp_SetMapMode(void) { IMPORT_STUB("SetMapMode"); RET(0); STDRET(2);
 /* GDI32.dll!GetMapMode  (1 args) */
 static void imp_GetMapMode(void) { IMPORT_STUB("GetMapMode"); RET(0); STDRET(1); }
 /* GDI32.dll!RealizePalette  (1 args) */
-static void imp_RealizePalette(void) { IMPORT_STUB("RealizePalette"); RET(0); STDRET(1); }
+static void imp_RealizePalette(void) { IMPORT_STUB("RealizePalette"); RET(1); STDRET(1); }
 /* GDI32.dll!SelectPalette  (3 args) */
 static void imp_SelectPalette(void) { IMPORT_STUB("SelectPalette"); RET(1); STDRET(3); }
 /* GDI32.dll!GetDeviceCaps  (2 args) */
@@ -56,7 +56,7 @@ static void imp_FindResourceA(void) { IMPORT_STUB("FindResourceA"); RET(1); STDR
 static void imp_lstrlenA(void) { IMPORT_STUB("lstrlenA"); RET(0); STDRET(1); }
 extern void imp_GlobalFree(void);  /* KERNEL32.dll!GlobalFree - hand-written in shims_impl.c */
 /* KERNEL32.dll!WritePrivateProfileStringA  (4 args) */
-static void imp_WritePrivateProfileStringA(void) { IMPORT_STUB("WritePrivateProfileStringA"); RET(0); STDRET(4); }
+static void imp_WritePrivateProfileStringA(void) { IMPORT_STUB("WritePrivateProfileStringA"); RET(1); STDRET(4); }
 /* KERNEL32.dll!GetPrivateProfileStringA  (6 args) */
 static void imp_GetPrivateProfileStringA(void) { IMPORT_STUB("GetPrivateProfileStringA"); RET(0); STDRET(6); }
 /* KERNEL32.dll!GetPrivateProfileIntA  (4 args) */
@@ -71,7 +71,7 @@ extern void imp_GlobalMemoryStatus(void);  /* KERNEL32.dll!GlobalMemoryStatus - 
 extern void imp_LoadLibraryA(void);  /* KERNEL32.dll!LoadLibraryA - hand-written in shims_impl.c */
 extern void imp_GetProcAddress(void);  /* KERNEL32.dll!GetProcAddress - hand-written in shims_impl.c */
 /* KERNEL32.dll!CreateThread  (6 args) */
-static void imp_CreateThread(void) { IMPORT_STUB("CreateThread"); RET(0); STDRET(6); }
+static void imp_CreateThread(void) { IMPORT_STUB("CreateThread"); RET(1); STDRET(6); }
 /* KERNEL32.dll!SetThreadPriority  (2 args) */
 static void imp_SetThreadPriority(void) { IMPORT_STUB("SetThreadPriority"); RET(0); STDRET(2); }
 /* KERNEL32.dll!GetCurrentProcess  (0 args) */
@@ -166,11 +166,10 @@ static void imp_SetCursor(void) { IMPORT_STUB("SetCursor"); RET(0); STDRET(1); }
 /* USER32.dll!GetDC  (1 args) */
 static void imp_GetDC(void) { IMPORT_STUB("GetDC"); RET(1); STDRET(1); }
 /* USER32.dll!SetTimer  (4 args) */
-static void imp_SetTimer(void) { IMPORT_STUB("SetTimer"); RET(0); STDRET(4); }
+static void imp_SetTimer(void) { IMPORT_STUB("SetTimer"); RET(1); STDRET(4); }
 /* USER32.dll!KillTimer  (2 args) */
 static void imp_KillTimer(void) { IMPORT_STUB("KillTimer"); RET(0); STDRET(2); }
-/* USER32.dll!MessageBoxA  (4 args) */
-static void imp_MessageBoxA(void) { IMPORT_STUB("MessageBoxA"); RET(0); STDRET(4); }
+extern void imp_MessageBoxA(void);  /* USER32.dll!MessageBoxA - hand-written in shims_impl.c */
 /* USER32.dll!SendMessageA  (4 args) */
 static void imp_SendMessageA(void) { IMPORT_STUB("SendMessageA"); RET(0); STDRET(4); }
 /* USER32.dll!GetClientRect  (2 args) */
@@ -236,9 +235,9 @@ static void imp_RegisterClassA(void) { IMPORT_STUB("RegisterClassA"); RET(1); ST
 /* USER32.dll!LoadCursorA  (2 args) */
 static void imp_LoadCursorA(void) { IMPORT_STUB("LoadCursorA"); RET(1); STDRET(2); }
 /* USER32.dll!LoadMenuA  (2 args) */
-static void imp_LoadMenuA(void) { IMPORT_STUB("LoadMenuA"); RET(0); STDRET(2); }
+static void imp_LoadMenuA(void) { IMPORT_STUB("LoadMenuA"); RET(1); STDRET(2); }
 /* USER32.dll!LoadAcceleratorsA  (2 args) */
-static void imp_LoadAcceleratorsA(void) { IMPORT_STUB("LoadAcceleratorsA"); RET(0); STDRET(2); }
+static void imp_LoadAcceleratorsA(void) { IMPORT_STUB("LoadAcceleratorsA"); RET(1); STDRET(2); }
 /* USER32.dll!GetWindowLongA  (2 args) */
 static void imp_GetWindowLongA(void) { IMPORT_STUB("GetWindowLongA"); RET(0); STDRET(2); }
 /* USER32.dll!GetSystemMetrics  (1 args) */
@@ -254,7 +253,7 @@ static void imp_CreateWindowExA(void) { IMPORT_STUB("CreateWindowExA"); RET(1); 
 /* USER32.dll!BeginPaint  (2 args) */
 static void imp_BeginPaint(void) { IMPORT_STUB("BeginPaint"); RET(1); STDRET(2); }
 /* USER32.dll!LoadBitmapA  (2 args) */
-static void imp_LoadBitmapA(void) { IMPORT_STUB("LoadBitmapA"); RET(0); STDRET(2); }
+static void imp_LoadBitmapA(void) { IMPORT_STUB("LoadBitmapA"); RET(1); STDRET(2); }
 /* USER32.dll!EndPaint  (2 args) */
 static void imp_EndPaint(void) { IMPORT_STUB("EndPaint"); RET(0); STDRET(2); }
 /* USER32.dll!ReleaseDC  (2 args) */
@@ -287,12 +286,9 @@ static void imp_waveOutGetDevCapsA(void) { IMPORT_STUB("waveOutGetDevCapsA"); RE
 static void imp_waveOutClose(void) { IMPORT_STUB("waveOutClose"); RET(0); STDRET(1); }
 /* WINMM.dll!waveOutPrepareHeader  (3 args) */
 static void imp_waveOutPrepareHeader(void) { IMPORT_STUB("waveOutPrepareHeader"); RET(0); STDRET(3); }
-/* WINMM.dll!timeGetTime  (0 args) */
-static void imp_timeGetTime(void) { IMPORT_STUB("timeGetTime"); RET(0); STDRET(0); }
-/* WINMM.dll!timeEndPeriod  (1 args) */
-static void imp_timeEndPeriod(void) { IMPORT_STUB("timeEndPeriod"); RET(0); STDRET(1); }
-/* WINMM.dll!timeBeginPeriod  (1 args) */
-static void imp_timeBeginPeriod(void) { IMPORT_STUB("timeBeginPeriod"); RET(0); STDRET(1); }
+extern void imp_timeGetTime(void);  /* WINMM.dll!timeGetTime - hand-written in shims_impl.c */
+extern void imp_timeEndPeriod(void);  /* WINMM.dll!timeEndPeriod - hand-written in shims_impl.c */
+extern void imp_timeBeginPeriod(void);  /* WINMM.dll!timeBeginPeriod - hand-written in shims_impl.c */
 /* WINMM.dll!joyGetPos  (2 args) */
 static void imp_joyGetPos(void) { IMPORT_STUB("joyGetPos"); RET(0); STDRET(2); }
 /* WINMM.dll!joyGetDevCapsA  (3 args) */
