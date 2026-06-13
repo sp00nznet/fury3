@@ -25,11 +25,9 @@ add_executable(fury3
 
 # RECOMP_RETADDR=0u: benign dummy return address (a stray stack leak can't become a
 #   multi-gigabyte size argument during bring-up).
-# RECOMP_TRACE: enables the per-function entry hook (ring-buffer backtrace dumped on
-#   a crash). Currently ALSO required for stability -- it masks a latent
-#   uninitialized-stack read in a lifted function (see docs/PHASE7.md); the
-#   un-instrumented build access-violates within seconds. Remove once that's fixed.
-target_compile_definitions(fury3 PRIVATE RECOMP_RETADDR=0u RECOMP_TRACE)
+# (RECOMP_TRACE is optional now -- it adds a per-function ring-buffer backtrace for
+#  debugging. The FPU-stack-index bug that previously required it is fixed.)
+target_compile_definitions(fury3 PRIVATE RECOMP_RETADDR=0u)
 
 target_include_directories(fury3 PRIVATE
   src/recomp

@@ -128,7 +128,26 @@ the game's window-init runs (it now allocates 5 DIB surfaces vs 3). But forcing 
 flag / injecting keys didn't make it draw — the render gate is deeper than input
 (suspects: the failed copy-protection `fury3pid.dll`, or the intro/MCI state).
 
-## A known issue surfaced: a latent uninitialized read
+## FIRST PIXELS — it was an FPU stack-indexing bug
+
+The "uninitialized read" below turned out to be **the 8th lifter bug, and it gated the
+render too**. FPU register-relative operands (`fld`/`fstp`/`fsub`/`fxch st(i)` and FPU
+sources) were lifted as `_st[reg_id - 224]`, assuming an old capstone numbering — but
+this capstone's `X86_REG_ST0` is **114**, so `st(0)` lifted to `_st[-110]`. The `_st[]`
+FPU stack is an 8-element array, so every register-relative FPU op was reading/writing
+~110 doubles out of bounds, **scribbling over adjacent globals** (`g_ecx`, `g_fp_top`,
+…). That's what crashed the un-instrumented build (a codegen change could move what got
+clobbered — the "heisenbug") *and* corrupted the renderer's math so nothing drew.
+
+Fixed in the lifter (`reg_id - X86_REG_ST0`). Result: the un-instrumented build is
+**stable**, and the game **renders its screen into the DIB** (a non-zero framebuffer),
+which the runtime presents to the window via `StretchDIBits`. The WndProc bridge was
+re-enabled (its `WM_PAINT` blit + input handling) and is stable too.
+
+**The recompiled Fury3 puts pixels on screen.** Next (Phase 8): drive input so the
+game advances past the title, wire `waveOut` audio, and fly the first canyon.
+
+## (Historical) the known issue, before it was diagnosed
 
 The fully-instrumented build (`-DRECOMP_TRACE`, a hook before every lifted function)
 runs **stably for 50 s+** in the idle loop. The un-instrumented build hits an access

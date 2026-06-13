@@ -82,16 +82,16 @@ faults downstream of **stubbed resource/asset loading** — which is Phase 7. Se
 [docs/PHASE6.md](docs/PHASE6.md) and the [progress log](#progress-log).
 
 ```
-[####################################----]  Phase 7 / 8  ·  Runs 2.7M calls on real data; rendering next
+[######################################--]  Phase 7 / 8  ·  FIRST PIXELS — the game renders!
 ```
 
-🟢 **Phase 7 — Real I/O, assets, window & DIB surfaces: in progress.** Built a
-complete host-backed file + CRT-stdio layer, a host **heap allocator** (replacing the
-fragile lifted MSVC heap), extracted the game's real **POD archives** (3,581 assets),
-and wired the **render path**. The game now **boots, loads its real data, opens a
-window, creates its triple-buffered DIB surfaces, and runs its frame loop at ~16 fps**.
-Remaining: it loops without drawing yet — get the game to start its render. See
-[docs/PHASE7.md](docs/PHASE7.md).
+🟢 **Phase 7 — First pixels! The game renders.** After an **8th lifter fix** (FPU
+`st(i)` operands lifted with the wrong capstone base — `ST0` is 114, not the hardcoded
+224 — producing out-of-bounds `_st[-110]` writes that corrupted memory everywhere), the
+recompiled Fury3 **renders its screen into the DIB and presents it to a real Win32
+window**, and the un-instrumented build is now stable. It boots, loads its real POD
+assets (3,581 files) through a full host I/O + heap + stdio layer, runs its frame loop,
+bridges its `WndProc`, and **draws pixels**. See [docs/PHASE7.md](docs/PHASE7.md).
 
 | Phase | What | State |
 |------:|------|:-----:|
@@ -102,9 +102,8 @@ Remaining: it loops without drawing yet — get the game to start its render. Se
 | 4 | Shim layer — runtime + 160 import bridges | ✅ done |
 | 5 | Build & link — single exe, 0 errors | ✅ done |
 | 6 | Bring-up — boots through CRT/WinMain/window into main loop | 🟢 ~done |
-| 7 | First pixels — real file/resource I/O + DIB/StretchBlt render | ⬜ next |
-| 7 | First pixels — the renderer draws a frame | ⬜ |
-| 8 | Playable — you can fly the first canyon | ⬜ |
+| 7 | First pixels — real I/O + assets + DIB render | 🟢 ~done |
+| 8 | Playable — input/audio, fly the first canyon | ⬜ next |
 
 ---
 
@@ -166,6 +165,21 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-13 — Phase 7: FIRST PIXELS 🎉
+Fixed the bug behind both the crash and the blank screen — the game now renders.
+Details in [docs/PHASE7.md](docs/PHASE7.md).
+
+- **8th lifter fix (FPU stack indexing).** `fld/fstp/fsub/fxch st(i)` and FPU source
+  operands were lifted as `_st[reg_id - 224]`, but this capstone's `X86_REG_ST0` is
+  **114** — so `st(0)` became `_st[-110]`, an out-of-bounds write/read on the 8-element
+  `_st[]` array that **corrupted adjacent globals on every FPU op**. That was the
+  "uninitialized read" heisenbug (it scribbled over `g_ecx`/`g_fp_top`/…) *and* why
+  nothing drew. Fixed to `reg_id - X86_REG_ST0`. Pushed to pcrecomp.
+- Result: the un-instrumented build is **stable**, and the game **renders its screen
+  into the DIB** (non-zero framebuffer) which we present to the window via
+  `StretchDIBits`. Re-enabled the WndProc bridge (its `WM_PAINT` blit + input) — stable.
+- **The recompiled Fury3 puts pixels on screen.**
 
 ### 2026-06-13 — Phase 7: input gate found; a heisenbug surfaced
 Pinned the input gate and bridged window messages; uncovered a latent lifter bug.

@@ -36,6 +36,7 @@ uint16_t g_fpu_cw = 0x037F;
 uint32_t g_icall_trace[ICALL_TRACE_SIZE] = {0};
 uint32_t g_icall_trace_idx = 0;
 uint32_t g_icall_count = 0;
+uint32_t g_cur_func = 0;   /* VA of the function currently executing */
 
 /* Function-entry tracer (active with -DRECOMP_TRACE). */
 #ifdef RECOMP_TRACE
@@ -199,13 +200,9 @@ static uint32_t call_game_wndproc(uint32_t msg, uint32_t wp, uint32_t lp) {
 static LRESULT CALLBACK fury3_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE || m == WM_DESTROY) { g_quit = 1; PostQuitMessage(0); return 0; }
     if (m == WM_KEYDOWN && w == VK_ESCAPE) { g_quit = 1; }
-    /* NOTE: call_game_wndproc() bridges messages into the game's lifted WndProc
-     * (its WM_PAINT does the DIB blit). It works in the traced build but
-     * re-entering lifted code from the message pump destabilises the optimised
-     * build -- a safer re-entrancy model (full CPU-state save, or deferring the
-     * call to a safe point) is needed before enabling it. Infrastructure kept;
-     * not invoked yet. */
-    (void)call_game_wndproc;
+    /* Bridge into the game's lifted WndProc (its WM_PAINT blits the DIB, its key
+     * handlers set the input flag). Full CPU+FPU state is saved/restored. */
+    if (g_game_wndproc) { call_game_wndproc(m, (uint32_t)w, (uint32_t)l); }
     return DefWindowProcA(h, m, w, l);
 }
 void host_set_game_wndproc(uint32_t va) { g_game_wndproc = va; }
@@ -608,6 +605,7 @@ static LONG WINAPI veh(EXCEPTION_POINTERS* ep) {
         fprintf(stderr, "  %s 0x%p\n",
                 ep->ExceptionRecord->ExceptionInformation[0] ? "write to" : "read from",
                 (void*)ep->ExceptionRecord->ExceptionInformation[1]);
+    fprintf(stderr, "  current function: 0x%08X\n", g_cur_func);
     dump_state();
     recomp_dump_trace("access violation");
     return EXCEPTION_CONTINUE_SEARCH;
