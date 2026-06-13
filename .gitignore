@@ -33,3 +33,5 @@ Thumbs.db
 
 # Extracted game assets (copyright; regenerate from your Fury3 CD/zip)
 gamedata/
+frame_*.bmp
+frame_*.png
