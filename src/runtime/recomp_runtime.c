@@ -45,8 +45,7 @@ uint32_t g_enter_idx = 0;
 void recomp_trace_enter(uint32_t va) {
     g_enter_trace[g_enter_idx % RECOMP_ENTER_SIZE] = va;
     g_enter_idx++;
-    /* Loop watchdog: if we run an absurd number of function entries without
-     * exiting, we're stuck -- dump the recent trace so we can see where. */
+    /* Loop watchdog: an absurd number of entries without progress -> dump + bail. */
     if (g_enter_idx == 4000000000u) {
         recomp_dump_trace("loop watchdog (4B entries)");
         fflush(stderr);
@@ -57,7 +56,7 @@ void recomp_trace_enter(uint32_t va) {
 void recomp_dump_trace(const char* why) {
 #ifdef RECOMP_TRACE
     fprintf(stderr, "\n=== function-entry trace (last 48 before: %s) ===\n", why);
-    uint32_t n = g_enter_idx < 500 ? g_enter_idx : 500;
+    uint32_t n = g_enter_idx < 64 ? g_enter_idx : 64;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t idx = (g_enter_idx - n + i) % RECOMP_ENTER_SIZE;
         fprintf(stderr, "  #%-3u 0x%08X\n", g_enter_idx - n + i, g_enter_trace[idx]);

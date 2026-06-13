@@ -415,10 +415,18 @@ void imp_TranslateAcceleratorA(void) { /* (hWnd, hAccTable, lpMsg) */
     if (host_translate_accel(ARG(1), ARG(2))) { RET(1); } else { RET(0); }
     STDRET(3);
 }
-/* The front-end info dialogs (256-colour warning, Quick Help) are modal; we have
- * no real dialog, so dismiss them as if the user clicked OK (IDOK). */
+/* The front-end's modal dialogs have no real implementation here. We dismiss the
+ * info dialogs (256-colour warning, Quick Help) as IDOK. The "Select Mission"
+ * dialog (template 145) returns the chosen mission index via [0x45FCC0]; with no
+ * real dialog we auto-pick mission 0 so a New Game proceeds to load the level. */
 void imp_DialogBoxParamA(void) {       /* (hInst, lpTemplate, hWndParent, lpDialogFunc, dwInitParam) */
-    RET(1); STDRET(5);
+    if (ARG(1) == 0x91) {              /* "Select Mission" -> choose the first mission */
+        MEM32(0x0045FCC0) = 0;
+        RET(0);
+    } else {
+        RET(1);                        /* info dialogs: IDOK */
+    }
+    STDRET(5);
 }
 
 /* ---- heap: replace the fragile lifted MSVC small-block heap ---- */

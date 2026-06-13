@@ -83,23 +83,47 @@ file, reads the count + first component line, and stores it in the campaign tabl
 > `gamedata/mission.ini` is gitignored along with the rest of the data. Create it with
 > the two lines above (or list more `.LVL` files for a fuller campaign).
 
+## The "Select Mission" dialog — auto-pick mission 0
+
+After building the campaign table, the start-new-game path (`sub_00426890` →
+`sub_004263B0`) calls **`DialogBoxParamA(template 145, "Select Mission")`** and reads the
+chosen mission index from `[0x45FCC0]`. With no real dialog, the index stayed unset and
+the loader returned 0, aborting the new game. The `DialogBoxParamA` shim now special-cases
+template 145: it writes `[0x45FCC0] = 0` (pick the first mission) so the load proceeds.
+
+**With that, New Game loads the whole mission**: it opens ~70 gameplay assets — the player
+ship and weapon/projectile/power-up/enemy `MODELS/*.BIN`, the `STATBAR.RAW` cockpit HUD,
+`TITLE.RAW`, the level palettes, and `MUSIC/SEX.MOD` — then settles into a per-frame
+tick-wait.
+
 ## Where it stands now
 
 ```
-boot → assets → window + DIB → dismiss info dialogs → front-end screen
-   → [F2] → WM_COMMAND(New Game) → read mission.ini → open ATMOS.LVL → load campaign table
+boot → assets → window → dismiss info dialogs → front-end
+   → [F2] → WM_COMMAND(New Game) → mission.ini → ATMOS.LVL → Select-Mission(auto 0)
+   → load ship/weapons/enemies/HUD models + music → (waits on game-loop worker)
 ```
 
-The recompiled game **boots, renders, takes input, and starts a New Game**, loading its
-campaign manifest and opening the first level file — all through real, parsed game data.
+The recompiled game **boots, takes input, starts a New Game, and loads an entire
+mission's worth of real 3D models, HUD, palettes, and music.**
 
-## Current frontier
+## Current frontier — the game is multi-threaded
 
-After the campaign table is built, the game returns to its front-end state without yet
-loading the level's components (`atmos.raw`/`.tex`/…) or rendering the 3D view — the
-next step is the **mission-select → level-load** path: determine what drives the game
-from "campaign loaded" to "start flying this mission" (a map/briefing screen, a further
-`WM_COMMAND`, or a selection), then load the level surfaces and fly the first canyon.
+After the mission assets load, the main thread settles into a pure tick-wait
+(`sub_00446B60`) with no render or simulation running. The reason: **Fury3 is
+multi-threaded.** At init it `CreateThread`s a **game-loop worker**
+(`sub_00409B90`: `while ([0x53E7C8]==0) { sub_0040190B(); (*callback)(); }`), and the
+main thread does the window/message pump and then waits on that worker. Our `CreateThread`
+is a stub that never runs the thread proc, so the worker — the per-frame
+simulation/render loop — never executes.
+
+Running it is the next major step, and it can't be done under the current **global
+register model** (`g_eax`, the x87 `g_st[]` stack, etc. are shared singletons): two
+threads of lifted code would clobber each other's register state. The fix is
+**thread-local CPU registers + FPU stack** (keep `g_mem_base`/heap shared, add a heap
+lock), then spawn the worker on a real OS thread with its own sim stack. That's a
+self-contained change with broad pcrecomp value (any multi-threaded target needs it),
+and it's the gateway to the first canyon. Audio (`waveOut`) follows.
 
 ## Artifacts
 
@@ -109,4 +133,5 @@ from "campaign loaded" to "start flying this mission" (a map/briefing screen, a 
   `host_present_tick`), accelerator translation (`host_translate_accel`), palette
   fallback (`host_load_act` + non-black guards)
 - `src/runtime/shims_impl.c` — host `fscanf`, `PeekMessageA`/`GetMessageA` input
-  delivery, `TranslateAcceleratorA`/`LoadAcceleratorsA`/`DialogBoxParamA`
+  delivery, `TranslateAcceleratorA`/`LoadAcceleratorsA`, `DialogBoxParamA` (auto-picks
+  mission 0 for the "Select Mission" dialog)
