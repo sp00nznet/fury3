@@ -281,7 +281,8 @@ void imp_WritePrivateProfileStringA(void){ /* (sect,key,val,file) */
 
 /* ---- display: real window + DIB blit ---- */
 void imp_RegisterClassA(void) {   /* (WNDCLASSA*) -> capture the game's WndProc (+4) */
-    host_set_game_wndproc(MEM32(MEM32(g_esp + 4) + 4));
+    uint32_t wp = MEM32(MEM32(g_esp + 4) + 4);
+    host_set_game_wndproc(wp);
     RET(1); STDRET(1);
 }
 void imp_InvalidateRect(void) {   /* (hwnd, rect, erase) -> trigger a real WM_PAINT */
@@ -348,9 +349,18 @@ void imp_timeGetTime(void)    {
 void imp_timeBeginPeriod(void){ RET(0); STDRET(1); }
 void imp_timeEndPeriod(void)  { RET(0); STDRET(1); }
 
-/* ---- dynamic loading (no real DLLs; report failure cleanly) ---- */
-void imp_LoadLibraryA(void)  { RET(0); STDRET(1); }
-void imp_GetProcAddress(void){ RET(0); STDRET(2); }
+/* ---- dynamic loading ---- */
+void imp_LoadLibraryA(void)  {
+    char n[128]; uint32_t v = ARG(0);
+    uint32_t i = 0; for (; i < sizeof(n) - 1 && MEM8(v + i); i++) n[i] = (char)MEM8(v + i); n[i] = 0;
+    RET(0); STDRET(1);
+}
+void imp_GetProcAddress(void){
+    char n[128]; uint32_t v = ARG(1);
+    if (v > 0xFFFF) { uint32_t i = 0; for (; i < sizeof(n)-1 && MEM8(v+i); i++) n[i]=(char)MEM8(v+i); n[i]=0; }
+    else snprintf(n, sizeof(n), "#%u", v);
+    RET(0); STDRET(2);
+}
 
 /* ---- process exit: actually terminate so we don't run into garbage ---- */
 void imp_ExitProcess(void) {   /* (uExitCode) */

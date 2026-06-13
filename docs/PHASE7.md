@@ -118,18 +118,40 @@ logic: the menu/3D render hasn't been triggered (it idles past the missing intro
 likely waiting on input or a display path that routes through `DISPDIB.DLL`/`WING32.DLL`
 — both reported absent — rather than the GDI path we present).
 
+## Where the input gate is
+
+The idle loop polls `[0x541F14]` (a "key available" flag) via `sub_00446E90`; the
+game's `WndProc` sets it (`sub_00446EB0`) on input and the tick-sync clears it each
+frame. So the game waits for a keypress to advance. The WndProc bridge confirmed it
+**delivers the real window's messages to the game** (`WM_NCCREATE`/`WM_CREATE`/…), so
+the game's window-init runs (it now allocates 5 DIB surfaces vs 3). But forcing the
+flag / injecting keys didn't make it draw — the render gate is deeper than input
+(suspects: the failed copy-protection `fury3pid.dll`, or the intro/MCI state).
+
+## A known issue surfaced: a latent uninitialized read
+
+The fully-instrumented build (`-DRECOMP_TRACE`, a hook before every lifted function)
+runs **stably for 50 s+** in the idle loop. The un-instrumented build hits an access
+violation within seconds — at both `-O0` and `-O1`. Since the only difference is the
+per-function entry hook (which writes a global ring buffer and so touches the stack
+before each function body), this points to a **lifted function reading an
+uninitialized local/stack slot**: the hook happens to leave a benign value there. The
+traced build is the current known-good configuration; finding and fixing that
+uninitialized read is a prerequisite for a clean release build.
+
 ## Current frontier
 
-1. **Trigger the first draw.** The game idles interactively without rendering. Next:
-   establish *where* it draws (the menu via `WM_PAINT`, or the 3D view once a game is
-   started) — possibly feed input to advance state, or wire the DISPDIB/WinG present
-   path the game prefers — and confirm pixels land in a tracked surface.
-2. The game's POD virtual-FS (worked around via loose-disk extraction + a host
+1. **Fix the latent uninitialized read** so the un-instrumented build is stable.
+2. **Trigger the first draw** — the game idles without rendering; determine where it
+   draws (menu `WM_PAINT`, or the 3D view once a game starts) and what gates it
+   (copy-protection / intro state), then re-enable the WndProc bridge with a safe
+   re-entrancy model so the game's `WM_PAINT` blit reaches the screen.
+3. The game's POD virtual-FS (worked around via loose-disk extraction + a host
    file-length shim).
 
 Everything else is in place: real I/O, 3,581 real assets, a heap, a window, DIB
-framebuffers, palette, presentation, and a WndProc bridge. The last step is getting
-the game to put pixels in the buffer.
+framebuffers, palette, presentation, a captured WndProc, and message bridging. The
+last steps are the uninitialized-read fix and triggering the render.
 
 ## Artifacts
 

@@ -183,17 +183,29 @@ static void recomp_call_va(uint32_t va) {
  * game's state across its PeekMessage call. */
 static uint32_t call_game_wndproc(uint32_t msg, uint32_t wp, uint32_t lp) {
     if (!g_game_wndproc) return 0;
-    uint32_t se=g_ebx, si=g_esi, di=g_edi, sp=g_esp;
+    /* Full save/restore: this re-enters lifted code from the message pump while
+     * the game is mid-computation, so the WndProc must not perturb ANY game state
+     * (integer regs + the global x87 stack). */
+    uint32_t sa=g_eax,sc=g_ecx,sd=g_edx,sb=g_ebx,si=g_esi,sdi=g_edi,sp=g_esp;
+    int sft=g_fp_top; uint16_t scw=g_fpu_cw; double sst[8]; memcpy(sst,g_st,sizeof(g_st));
     PUSH32(g_esp, lp); PUSH32(g_esp, wp); PUSH32(g_esp, msg); PUSH32(g_esp, H_HWND);
     recomp_call_va(g_game_wndproc);
-    g_ebx=se; g_esi=si; g_edi=di; g_esp=sp;
-    return g_eax;
+    uint32_t result = g_eax;
+    g_eax=sa;g_ecx=sc;g_edx=sd;g_ebx=sb;g_esi=si;g_edi=sdi;g_esp=sp;
+    g_fp_top=sft;g_fpu_cw=scw;memcpy(g_st,sst,sizeof(g_st));
+    return result;
 }
 
 static LRESULT CALLBACK fury3_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE || m == WM_DESTROY) { g_quit = 1; PostQuitMessage(0); return 0; }
     if (m == WM_KEYDOWN && w == VK_ESCAPE) { g_quit = 1; }
-    if (g_game_wndproc) { call_game_wndproc(m, (uint32_t)w, (uint32_t)l); return DefWindowProcA(h, m, w, l); }
+    /* NOTE: call_game_wndproc() bridges messages into the game's lifted WndProc
+     * (its WM_PAINT does the DIB blit). It works in the traced build but
+     * re-entering lifted code from the message pump destabilises the optimised
+     * build -- a safer re-entrancy model (full CPU-state save, or deferring the
+     * call to a safe point) is needed before enabling it. Infrastructure kept;
+     * not invoked yet. */
+    (void)call_game_wndproc;
     return DefWindowProcA(h, m, w, l);
 }
 void host_set_game_wndproc(uint32_t va) { g_game_wndproc = va; }

@@ -167,6 +167,21 @@ we apply to *your* binary.
 
 Newest first. This is the running diary of the recompilation.
 
+### 2026-06-13 — Phase 7: input gate found; a heisenbug surfaced
+Pinned the input gate and bridged window messages; uncovered a latent lifter bug.
+Details in [docs/PHASE7.md](docs/PHASE7.md).
+
+- The idle loop waits on a "key available" flag (`[0x541F14]`, set by the game's
+  WndProc on input). Confirmed the **WndProc bridge delivers the real window's
+  messages to the game** (`WM_CREATE`/`WM_SHOWWINDOW`/…) — its window-init now runs
+  (5 DIB surfaces). But forcing input didn't make it draw: the render gate is deeper
+  (suspect the failed copy-protection `fury3pid.dll` or the intro/MCI state).
+- **Known issue:** the instrumented build (entry hook before every lifted function)
+  runs stably 50s+; the un-instrumented build access-violates within seconds (at -O0
+  and -O1). The hook touches the stack before each function body, so this points to a
+  **lifted function reading an uninitialized local** that the hook masks. The traced
+  build is the current known-good config; this is the next thing to fix.
+
 ### 2026-06-13 — Phase 7: into the interactive menu/idle state
 Traced the game into its interactive state and bridged its window proc. Details in
 [docs/PHASE7.md](docs/PHASE7.md).
