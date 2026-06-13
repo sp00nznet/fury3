@@ -100,6 +100,111 @@ static DWORD g_start_tick = 0;
 uint32_t host_millis(void) { return (uint32_t)(GetTickCount() - g_start_tick); }
 
 /* ============================================================
+ * Display: a real Win32 window + an 8-bit DIB the game renders into.
+ *
+ * The game CreateDIBSection's a 320x200 8bpp surface (we hand it a real pixel
+ * buffer in simulated memory via ppvBits), renders into it, sets a 256-colour
+ * palette, and StretchBlt's it to its window DC each frame. We map all that onto
+ * one real window and StretchDIBits the buffer to it. Fake 32-bit handles stand
+ * in for the GDI/USER objects (there's only ever one window/DC/DIB).
+ * ============================================================ */
+static void sim_read_str(uint32_t va, char* out, int outsz);  /* defined below */
+
+#define H_HWND  0x00010001u
+#define H_HDC   0x00020001u
+#define H_DIB   0x00030001u
+#define H_PAL   0x00040001u
+
+static HWND g_hwnd = NULL;
+static HDC  g_hdc  = NULL;
+static uint32_t g_dib_buf = 0;          /* sim VA of the 8bpp pixel buffer */
+static int g_dib_w = 320, g_dib_h = 200;
+static RGBQUAD g_pal[256];
+static int g_quit = 0;
+
+static LRESULT CALLBACK fury3_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_CLOSE || m == WM_DESTROY) { g_quit = 1; PostQuitMessage(0); return 0; }
+    if (m == WM_KEYDOWN && w == VK_ESCAPE) { g_quit = 1; }
+    return DefWindowProcA(h, m, w, l);
+}
+
+uint32_t host_create_window(uint32_t title_va) {
+    char title[128]; sim_read_str(title_va, title, sizeof(title));
+    if (!title[0]) snprintf(title, sizeof(title), "Fury3 (recompiled)");
+    WNDCLASSA wc; memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = fury3_wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
+    wc.lpszClassName = "Fury3Wnd";
+    RegisterClassA(&wc);
+    RECT r = { 0, 0, g_dib_w * 2, g_dib_h * 2 };
+    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    g_hwnd = CreateWindowExA(0, "Fury3Wnd", title, WS_OVERLAPPEDWINDOW,
+                             CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
+                             NULL, NULL, wc.hInstance, NULL);
+    ShowWindow(g_hwnd, SW_SHOW);
+    g_hdc = GetDC(g_hwnd);
+    printf("[gfx] window created (%dx%d)\n", g_dib_w, g_dib_h);
+    return H_HWND;
+}
+
+/* CreateDIBSection: parse the BITMAPINFOHEADER, allocate a sim pixel buffer, and
+ * hand its VA back through ppvBits so the game renders into real memory. */
+uint32_t host_create_dib(uint32_t pbmi_va, uint32_t ppvbits_va) {
+    int w = (int32_t)MEM32(pbmi_va + 4);
+    int h = (int32_t)MEM32(pbmi_va + 8);
+    uint16_t bpp = MEM16(pbmi_va + 14);
+    if (w) g_dib_w = w;
+    if (h) g_dib_h = h < 0 ? -h : h;
+    uint32_t stride = ((uint32_t)g_dib_w * (bpp ? bpp : 8) + 31) / 32 * 4;
+    g_dib_buf = shim_alloc(stride * g_dib_h + 64);
+    if (ppvbits_va) MEM32(ppvbits_va) = g_dib_buf;
+    printf("[gfx] CreateDIBSection %dx%d %dbpp -> buf 0x%08X\n", g_dib_w, g_dib_h, bpp, g_dib_buf);
+    return H_DIB;
+}
+
+void host_set_dib_colors(uint32_t start, uint32_t n, uint32_t prgb_va) {
+    for (uint32_t i = 0; i < n && start + i < 256; i++) {
+        uint32_t e = prgb_va + i * 4;            /* RGBQUAD: B,G,R,reserved */
+        g_pal[start + i].rgbBlue  = MEM8(e + 0);
+        g_pal[start + i].rgbGreen = MEM8(e + 1);
+        g_pal[start + i].rgbRed   = MEM8(e + 2);
+        g_pal[start + i].rgbReserved = 0;
+    }
+}
+
+/* Blit the 8-bit DIB to the window, scaled to the client area. */
+void host_blit(void) {
+    if (!g_hwnd || !g_dib_buf) return;
+    struct { BITMAPINFOHEADER h; RGBQUAD pal[256]; } bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.h.biSize = sizeof(BITMAPINFOHEADER);
+    bi.h.biWidth = g_dib_w;
+    bi.h.biHeight = -g_dib_h;                    /* top-down */
+    bi.h.biPlanes = 1;
+    bi.h.biBitCount = 8;
+    bi.h.biCompression = BI_RGB;
+    bi.h.biClrUsed = 256;
+    memcpy(bi.pal, g_pal, sizeof(g_pal));
+    RECT rc; GetClientRect(g_hwnd, &rc);
+    HDC dc = GetDC(g_hwnd);
+    SetStretchBltMode(dc, COLORONCOLOR);
+    StretchDIBits(dc, 0, 0, rc.right, rc.bottom, 0, 0, g_dib_w, g_dib_h,
+                  (void*)(uintptr_t)ADDR(g_dib_buf), (BITMAPINFO*)&bi, DIB_RGB_COLORS, SRCCOPY);
+    ReleaseDC(g_hwnd, dc);
+}
+
+/* Pump the window's messages. Returns 1 if the user asked to quit. */
+int host_pump(void) {
+    MSG msg;
+    while (g_hwnd && PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    return g_quit;
+}
+
+/* ============================================================
  * Host file + INI I/O (backed by the real game directory).
  *
  * The game uses paths like ".\system\fury3.ini", "C:\FURY3\data\...", or bare
@@ -284,6 +389,15 @@ uint32_t host_stat(uint32_t name_va, uint32_t buf_va) {
     MEM16(buf_va + 4) = (uint16_t)(dir ? 0x4000 : 0x8000) | 0x1B6;  /* st_mode */
     MEM32(buf_va + 16) = fad.nFileSizeLow;                          /* st_size */
     return 0;
+}
+
+/* Length of a game file by path (the game's own POD length lookup isn't wired up,
+ * so we answer from the extracted loose files). Returns size, or -1 if missing. */
+uint32_t host_filelength(uint32_t name_va) {
+    char host[600]; host_translate_path(name_va, host, sizeof(host));
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    if (!GetFileAttributesExA(host, GetFileExInfoStandard, &fad)) return 0xFFFFFFFFu;
+    return fad.nFileSizeLow;
 }
 
 /* INI: delegate to the real Win32 profile API with a translated file path. */

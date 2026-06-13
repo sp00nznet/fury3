@@ -53,19 +53,42 @@ asset loading — millions of instructions of *actual game logic*, all reading r
 data off disk through the shim layer. It currently exits(1) after the intro/init when
 it can't resolve one asset (`laser.bin`).
 
+## The render path is built — and a window opens
+
+Implemented the full display layer (`recomp_runtime.c`), shimmed in `shims_impl.c`:
+
+- **A real Win32 window.** `CreateWindowExA` creates an actual window (2× the 320×200
+  surface) with our own `WndProc` (handles close/escape). It appears on screen:
+  `[gfx] window created (320x200)`.
+- **A real DIB the game renders into.** `CreateDIBSection` parses the game's
+  `BITMAPINFOHEADER`, allocates a real 8-bpp pixel buffer **in simulated memory**, and
+  hands its VA back through `ppvBits` — so the game's rasteriser writes into memory we
+  own and can present.
+- **Palette.** `SetDIBColorTable` captures the 256 RGBQUADs.
+- **Blit.** `StretchBlt`/`BitBlt` → `StretchDIBits` the 8-bpp buffer to the window,
+  scaled, with the palette.
+- **Message pump.** `PeekMessageA`/`GetMessageA` pump the real window (so it's live and
+  closable) and return "no message" so the game keeps rendering frames; a window-close
+  delivers `WM_QUIT` so the game loop exits cleanly.
+
+Also host-shimmed the game's own file-length helper (`sub_0042A400`) onto real file
+sizes, since its POD-directory lookup isn't wired up — that unblocked `laser.bin` and
+the asset load past it.
+
+## Where it stands now
+
+The window opens, and the game runs **10k+ function calls deep into 3D model/object
+processing** (the `0x408320` FPU math core, `__ftol`, object setup) before a null
+struct dereference in that init path — still short of the first `CreateDIBSection`/
+blit. The render plumbing is in place; the remaining work is surviving the 3D-object
+initialisation (incomplete object/asset setup) to reach the first frame.
+
 ## Current frontier
 
-Two things remain for visible gameplay:
-
-1. **The game's POD virtual filesystem.** The game has its *own* POD layer (lookup
-   table at `0x4FF600`): for some assets it scans the mounted POD directory rather
-   than hitting disk. That mount isn't fully populated, so POD-only lookups
-   (`laser.bin`) miss even though the file exists on disk. Either get the game's POD
-   mount to work, or extend the basename index so the game's loose-disk fallback
-   always resolves.
-2. **The render path → first pixels.** `CreateDIBSection`/`StretchBlt` are still
-   stubs. The game renders into a 320×200 DIB; wiring that to a real Win32 window
-   (the host exe is already a GUI app) is what puts pixels on screen.
+1. A null-struct deref deep in 3D-object init (~10k calls in) before the DIB is
+   created — the last gap before the render path actually fires.
+2. The game's POD virtual-FS (worked around for file length; loose-disk extraction
+   covers reads).
 
 ## Artifacts
 

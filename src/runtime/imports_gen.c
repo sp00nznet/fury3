@@ -8,20 +8,16 @@
 
 /* GDI32.dll!DeleteObject  (1 args) */
 static void imp_DeleteObject(void) { IMPORT_STUB("DeleteObject"); RET(0); STDRET(1); }
-/* GDI32.dll!StretchBlt  (11 args) */
-static void imp_StretchBlt(void) { IMPORT_STUB("StretchBlt"); RET(0); STDRET(11); }
+extern void imp_StretchBlt(void);  /* GDI32.dll!StretchBlt - hand-written in shims_impl.c */
 /* GDI32.dll!SetStretchBltMode  (2 args) */
 static void imp_SetStretchBltMode(void) { IMPORT_STUB("SetStretchBltMode"); RET(0); STDRET(2); }
-/* GDI32.dll!BitBlt  (9 args) */
-static void imp_BitBlt(void) { IMPORT_STUB("BitBlt"); RET(0); STDRET(9); }
-/* GDI32.dll!SetDIBColorTable  (4 args) */
-static void imp_SetDIBColorTable(void) { IMPORT_STUB("SetDIBColorTable"); RET(1); STDRET(4); }
+extern void imp_BitBlt(void);  /* GDI32.dll!BitBlt - hand-written in shims_impl.c */
+extern void imp_SetDIBColorTable(void);  /* GDI32.dll!SetDIBColorTable - hand-written in shims_impl.c */
 /* GDI32.dll!CreatePalette  (1 args) */
 static void imp_CreatePalette(void) { IMPORT_STUB("CreatePalette"); RET(1); STDRET(1); }
 /* GDI32.dll!GetSystemPaletteEntries  (4 args) */
 static void imp_GetSystemPaletteEntries(void) { IMPORT_STUB("GetSystemPaletteEntries"); RET(0); STDRET(4); }
-/* GDI32.dll!CreateDIBSection  (6 args) */
-static void imp_CreateDIBSection(void) { IMPORT_STUB("CreateDIBSection"); RET(1); STDRET(6); }
+extern void imp_CreateDIBSection(void);  /* GDI32.dll!CreateDIBSection - hand-written in shims_impl.c */
 /* GDI32.dll!SelectObject  (2 args) */
 static void imp_SelectObject(void) { IMPORT_STUB("SelectObject"); RET(1); STDRET(2); }
 /* GDI32.dll!CreateCompatibleDC  (1 args) */
@@ -156,8 +152,7 @@ static void imp_ShowCursor(void) { IMPORT_STUB("ShowCursor"); RET(0); STDRET(1);
 static void imp_SetCursorPos(void) { IMPORT_STUB("SetCursorPos"); RET(0); STDRET(2); }
 /* USER32.dll!SetCursor  (1 args) */
 static void imp_SetCursor(void) { IMPORT_STUB("SetCursor"); RET(0); STDRET(1); }
-/* USER32.dll!GetDC  (1 args) */
-static void imp_GetDC(void) { IMPORT_STUB("GetDC"); RET(1); STDRET(1); }
+extern void imp_GetDC(void);  /* USER32.dll!GetDC - hand-written in shims_impl.c */
 /* USER32.dll!SetTimer  (4 args) */
 static void imp_SetTimer(void) { IMPORT_STUB("SetTimer"); RET(1); STDRET(4); }
 /* USER32.dll!KillTimer  (2 args) */
@@ -179,8 +174,7 @@ static void imp_GetWindowRect(void) { IMPORT_STUB("GetWindowRect"); RET(0); STDR
 static void imp_MoveWindow(void) { IMPORT_STUB("MoveWindow"); RET(0); STDRET(6); }
 /* USER32.dll!IsDialogMessageA  (2 args) */
 static void imp_IsDialogMessageA(void) { IMPORT_STUB("IsDialogMessageA"); RET(0); STDRET(2); }
-/* USER32.dll!PeekMessageA  (5 args) */
-static void imp_PeekMessageA(void) { IMPORT_STUB("PeekMessageA"); RET(0); STDRET(5); }
+extern void imp_PeekMessageA(void);  /* USER32.dll!PeekMessageA - hand-written in shims_impl.c */
 /* USER32.dll!TranslateAcceleratorA  (3 args) */
 static void imp_TranslateAcceleratorA(void) { IMPORT_STUB("TranslateAcceleratorA"); RET(0); STDRET(3); }
 /* USER32.dll!TranslateMessage  (1 args) */
@@ -241,16 +235,14 @@ static void imp_PostQuitMessage(void) { IMPORT_STUB("PostQuitMessage"); RET(0); 
 static void imp_InvalidateRect(void) { IMPORT_STUB("InvalidateRect"); RET(0); STDRET(3); }
 /* USER32.dll!DefWindowProcA  (4 args) */
 static void imp_DefWindowProcA(void) { IMPORT_STUB("DefWindowProcA"); RET(0); STDRET(4); }
-/* USER32.dll!CreateWindowExA  (12 args) */
-static void imp_CreateWindowExA(void) { IMPORT_STUB("CreateWindowExA"); RET(1); STDRET(12); }
+extern void imp_CreateWindowExA(void);  /* USER32.dll!CreateWindowExA - hand-written in shims_impl.c */
 /* USER32.dll!BeginPaint  (2 args) */
 static void imp_BeginPaint(void) { IMPORT_STUB("BeginPaint"); RET(1); STDRET(2); }
 /* USER32.dll!LoadBitmapA  (2 args) */
 static void imp_LoadBitmapA(void) { IMPORT_STUB("LoadBitmapA"); RET(1); STDRET(2); }
 /* USER32.dll!EndPaint  (2 args) */
 static void imp_EndPaint(void) { IMPORT_STUB("EndPaint"); RET(0); STDRET(2); }
-/* USER32.dll!ReleaseDC  (2 args) */
-static void imp_ReleaseDC(void) { IMPORT_STUB("ReleaseDC"); RET(0); STDRET(2); }
+extern void imp_ReleaseDC(void);  /* USER32.dll!ReleaseDC - hand-written in shims_impl.c */
 /* USER32.dll!ShowWindow  (2 args) */
 static void imp_ShowWindow(void) { IMPORT_STUB("ShowWindow"); RET(0); STDRET(2); }
 /* USER32.dll!CopyRect  (2 args) */

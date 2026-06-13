@@ -237,6 +237,9 @@ void sub_0045249E(void) {   /* _fprintf(stream, fmt, ...) */
     RET(n); g_esp += 4;
 }
 void sub_0045337F(void) { RET(0); g_esp += 4; }   /* _fflush(stream) */
+void sub_0042A400(void) {   /* game get-file-length(path) -> size or -1 */
+    RET(host_filelength(MEM32(g_esp + 4))); g_esp += 4;
+}
 void sub_0045C1D1(void) {   /* _stat(path, buf) */
     RET(host_stat(MEM32(g_esp + 4), MEM32(g_esp + 8))); g_esp += 4;
 }
@@ -274,6 +277,41 @@ void imp_GetPrivateProfileIntA(void) {    /* (sect,key,def,file) */
 }
 void imp_WritePrivateProfileStringA(void){ /* (sect,key,val,file) */
     RET(host_ini_write(ARG(0), ARG(1), ARG(2), ARG(3))); STDRET(4);
+}
+
+/* ---- display: real window + DIB blit ---- */
+void imp_CreateWindowExA(void) {  /* (exStyle, cls, name, style, x,y,w,h, parent, menu, inst, param) */
+    RET(host_create_window(MEM32(g_esp + 12))); STDRET(12);
+}
+void imp_GetDC(void)      { RET(0x00020001u); STDRET(1); }
+void imp_ReleaseDC(void)  { RET(1); STDRET(2); }
+void imp_CreateDIBSection(void) { /* (hdc, pbmi, usage, ppvBits, hSection, offset) */
+    RET(host_create_dib(MEM32(g_esp + 8), MEM32(g_esp + 16))); STDRET(6);
+}
+void imp_SetDIBColorTable(void) { /* (hdc, start, n, prgbq) */
+    host_set_dib_colors(MEM32(g_esp + 8), MEM32(g_esp + 12), MEM32(g_esp + 16));
+    RET(MEM32(g_esp + 12)); STDRET(4);
+}
+void imp_StretchBlt(void) { host_blit(); RET(1); STDRET(11); }
+void imp_BitBlt(void)     { host_blit(); RET(1); STDRET(9); }
+void imp_PeekMessageA(void) {  /* (lpMsg, hwnd, min, max, removeFlag) -> have message? */
+    int quit = host_pump();
+    uint32_t lpMsg = ARG(0);
+    if (quit && lpMsg) {       /* deliver WM_QUIT so the game's loop exits cleanly */
+        MEM32(lpMsg + 0) = 0; MEM32(lpMsg + 4) = 0x0012 /*WM_QUIT*/;
+        MEM32(lpMsg + 8) = 0;  MEM32(lpMsg + 12) = 0;
+        RET(1);
+    } else {
+        RET(0);                /* no message -> game renders a frame */
+    }
+    STDRET(5);
+}
+void imp_GetMessageA(void) {   /* (lpMsg, hwnd, min, max) */
+    int quit = host_pump();
+    uint32_t lpMsg = ARG(0);
+    if (lpMsg) { MEM32(lpMsg + 0) = 0; MEM32(lpMsg + 4) = quit ? 0x0012 : 0; MEM32(lpMsg + 8) = 0; MEM32(lpMsg + 12) = 0; }
+    RET(quit ? 0 : 1);         /* GetMessage returns 0 on WM_QUIT */
+    STDRET(4);
 }
 
 /* ---- diagnostics ---- */

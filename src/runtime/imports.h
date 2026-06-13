@@ -50,6 +50,14 @@ uint32_t host_ini_int(uint32_t sect, uint32_t key, uint32_t def, uint32_t file);
 uint32_t host_ini_write(uint32_t sect, uint32_t key, uint32_t val, uint32_t file);
 uint32_t host_stat(uint32_t name_va, uint32_t buf_va);
 void     host_index_build(void);
+uint32_t host_filelength(uint32_t name_va);
+
+/* Display (recomp_runtime.c). */
+uint32_t host_create_window(uint32_t title_va);
+uint32_t host_create_dib(uint32_t pbmi_va, uint32_t ppvbits_va);
+void     host_set_dib_colors(uint32_t start, uint32_t n, uint32_t prgb_va);
+void     host_blit(void);
+int      host_pump(void);
 
 /* Generated bridge tables (imports_gen.c). */
 extern const recomp_dispatch_entry_t fury3_import_bridges[];

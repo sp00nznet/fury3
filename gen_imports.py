@@ -68,6 +68,9 @@ MANUAL = {
  'ExitProcess','MessageBoxA','timeGetTime','timeBeginPeriod','timeEndPeriod',
  'CreateFileA','ReadFile','SetFilePointer','CloseHandle','GetFileType',
  'GetPrivateProfileStringA','GetPrivateProfileIntA','WritePrivateProfileStringA',
+ # display / render path
+ 'CreateWindowExA','GetDC','ReleaseDC','CreateDIBSection','SetDIBColorTable',
+ 'StretchBlt','BitBlt','PeekMessageA','GetMessageA',
 }
 
 # Shims that should return a non-zero "success/handle" default so early init code

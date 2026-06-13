@@ -85,12 +85,13 @@ faults downstream of **stubbed resource/asset loading** — which is Phase 7. Se
 [####################################----]  Phase 7 / 8  ·  Runs 2.7M calls on real data; rendering next
 ```
 
-🟢 **Phase 7 — Real I/O & assets: in progress.** Built a complete host-backed file +
-CRT-stdio shim layer, extracted the game's real **POD data archives** (3,581 asset
-files), and added a basename index. The game now **boots, loads its real palette and
-data, and runs ~2.7 million function calls deep into its own model/asset-loading
-logic**. Remaining: the game's POD virtual-FS + the DIB/StretchBlt render path → first
-pixels. See [docs/PHASE7.md](docs/PHASE7.md).
+🟢 **Phase 7 — Real I/O, assets & a window: in progress.** Built a complete
+host-backed file + CRT-stdio layer, extracted the game's real **POD archives** (3,581
+assets), and wired the **render path** — and **a real window now opens** (`[gfx] window
+created`). `CreateDIBSection` hands the game a real pixel buffer, `StretchBlt` →
+`StretchDIBits` to the window, palette + message pump in place. The game boots, loads
+its real data, and runs deep into 3D model/object init. Remaining: survive the
+3D-object setup to reach the first blit. See [docs/PHASE7.md](docs/PHASE7.md).
 
 | Phase | What | State |
 |------:|------|:-----:|
@@ -165,6 +166,20 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-13 — Phase 7: the render path + a window on screen
+Built the display layer and got a real window to open. Details in
+[docs/PHASE7.md](docs/PHASE7.md).
+
+- **A real Win32 window opens** (`CreateWindowExA` → real window + WndProc).
+- `CreateDIBSection` hands the game a real 8-bpp pixel buffer (via `ppvBits`) in
+  simulated memory; `SetDIBColorTable` captures the palette; `StretchBlt`/`BitBlt`
+  → `StretchDIBits` present it to the window; `PeekMessage`/`GetMessage` pump it.
+- Host-shimmed the game's file-length helper (its POD-dir lookup wasn't wired) to
+  unblock `laser.bin` and the asset load past it.
+- The game now runs 10k+ calls into 3D model/object processing (the FPU math core)
+  toward the first frame; faults on a null-struct deref in that init — the last gap
+  before the DIB blit fires.
 
 ### 2026-06-13 — Phase 7: real data, 2.7M calls deep
 Gave the running game real file I/O and its actual assets. Full writeup in
