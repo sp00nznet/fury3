@@ -107,23 +107,30 @@ boot → assets → window → dismiss info dialogs → front-end
 The recompiled game **boots, takes input, starts a New Game, and loads an entire
 mission's worth of real 3D models, HUD, palettes, and music.**
 
-## Current frontier — the game is multi-threaded
+## Input is now fully plumbed (DispatchMessage → WndProc)
 
-After the mission assets load, the main thread settles into a pure tick-wait
-(`sub_00446B60`) with no render or simulation running. The reason: **Fury3 is
-multi-threaded.** At init it `CreateThread`s a **game-loop worker**
-(`sub_00409B90`: `while ([0x53E7C8]==0) { sub_0040190B(); (*callback)(); }`), and the
-main thread does the window/message pump and then waits on that worker. Our `CreateThread`
-is a stub that never runs the thread proc, so the worker — the per-frame
-simulation/render loop — never executes.
+The post-load screens use a second input style: a message pump (`sub_00409BE0`:
+`PeekMessage → TranslateAccelerator×2 → TranslateMessage → DispatchMessage`) whose loop
+then polls a **key-available flag `[0x541F14]`** that *only the game's WndProc sets* on
+`WM_KEYDOWN`. Our `DispatchMessageA` was a no-op stub, so dispatched keys never reached
+the WndProc and these loops hung. Fixed: `DispatchMessageA` now routes the game's `MSG`
+into the lifted WndProc (`host_dispatch_msg` → `call_game_wndproc`). Verified end-to-end —
+an injected Enter now reaches the WndProc and sets `[0x541F14]`, which the game reads and
+clears. Between this and the earlier PeekMessage delivery, **both of the game's input
+styles work**. (A periodic Enter is injected after New Game to advance "press a key"
+screens with no real keyboard focus.)
 
-Running it is the next major step, and it can't be done under the current **global
-register model** (`g_eax`, the x87 `g_st[]` stack, etc. are shared singletons): two
-threads of lifted code would clobber each other's register state. The fix is
-**thread-local CPU registers + FPU stack** (keep `g_mem_base`/heap shared, add a heap
-lock), then spawn the worker on a real OS thread with its own sim stack. That's a
-self-contained change with broad pcrecomp value (any multi-threaded target needs it),
-and it's the gateway to the first canyon. Audio (`waveOut`) follows.
+## Current frontier — front-end → flight transition
+
+New Game now fully preloads the mission (models, HUD, music) and returns to the front-end
+state machine (`sub_0044FD80`), which keeps rendering the 2-colour front-end. It does
+**not** load the level geometry (`atmos.raw`/`.tex`/…) or switch to the flight state. The
+next step is to find what drives "mission preloaded" → "start flying": the front-end's
+screen-state variable and the path (`sub_00426890` → `sub_00401690`/`sub_00426690` …) that
+should load the `.LVL` components and enter the 3D render, then make it fire. Two related
+items: the game is **multi-threaded** (it `CreateThread`s an **audio mixer** worker
+`sub_00409B90` → `sub_0044A000` → `waveOutWrite`, which we stub and don't run — needs
+thread-local registers to run a second lifted thread); and `waveOut` audio output itself.
 
 ## Artifacts
 
@@ -134,4 +141,4 @@ and it's the gateway to the first canyon. Audio (`waveOut`) follows.
   fallback (`host_load_act` + non-black guards)
 - `src/runtime/shims_impl.c` — host `fscanf`, `PeekMessageA`/`GetMessageA` input
   delivery, `TranslateAcceleratorA`/`LoadAcceleratorsA`, `DialogBoxParamA` (auto-picks
-  mission 0 for the "Select Mission" dialog)
+  mission 0 for the "Select Mission" dialog), `DispatchMessageA` (routes to the WndProc)

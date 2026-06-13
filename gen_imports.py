@@ -71,8 +71,9 @@ MANUAL = {
  # display / render path
  'CreateWindowExA','GetDC','ReleaseDC','CreateDIBSection','SetDIBColorTable',
  'StretchBlt','BitBlt','PeekMessageA','GetMessageA','RegisterClassA','InvalidateRect','CreatePalette',
- # front-end input: accelerator keys (F2=New Game etc.) -> WM_COMMAND; modal info dialogs
- 'TranslateAcceleratorA','LoadAcceleratorsA','DialogBoxParamA',
+ # front-end input: accelerator keys (F2=New Game etc.) -> WM_COMMAND; modal info dialogs;
+ # DispatchMessageA must reach the game's WndProc (some loops poll a WndProc-set flag)
+ 'TranslateAcceleratorA','LoadAcceleratorsA','DialogBoxParamA','DispatchMessageA',
 }
 
 # Shims that should return a non-zero "success/handle" default so early init code

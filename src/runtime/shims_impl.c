@@ -419,6 +419,10 @@ void imp_TranslateAcceleratorA(void) { /* (hWnd, hAccTable, lpMsg) */
  * info dialogs (256-colour warning, Quick Help) as IDOK. The "Select Mission"
  * dialog (template 145) returns the chosen mission index via [0x45FCC0]; with no
  * real dialog we auto-pick mission 0 so a New Game proceeds to load the level. */
+void imp_DispatchMessageA(void) {      /* (lpMsg) -> route to the game's WndProc */
+    host_dispatch_msg(ARG(0));
+    RET(0); STDRET(1);
+}
 void imp_DialogBoxParamA(void) {       /* (hInst, lpTemplate, hWndParent, lpDialogFunc, dwInitParam) */
     if (ARG(1) == 0x91) {              /* "Select Mission" -> choose the first mission */
         MEM32(0x0045FCC0) = 0;

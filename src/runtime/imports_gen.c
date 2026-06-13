@@ -177,8 +177,7 @@ extern void imp_PeekMessageA(void);  /* USER32.dll!PeekMessageA - hand-written i
 extern void imp_TranslateAcceleratorA(void);  /* USER32.dll!TranslateAcceleratorA - hand-written in shims_impl.c */
 /* USER32.dll!TranslateMessage  (1 args) */
 static void imp_TranslateMessage(void) { IMPORT_STUB("TranslateMessage"); RET(0); STDRET(1); }
-/* USER32.dll!DispatchMessageA  (1 args) */
-static void imp_DispatchMessageA(void) { IMPORT_STUB("DispatchMessageA"); RET(0); STDRET(1); }
+extern void imp_DispatchMessageA(void);  /* USER32.dll!DispatchMessageA - hand-written in shims_impl.c */
 /* USER32.dll!EnableWindow  (2 args) */
 static void imp_EnableWindow(void) { IMPORT_STUB("EnableWindow"); RET(0); STDRET(2); }
 /* USER32.dll!GetDlgItem  (2 args) */

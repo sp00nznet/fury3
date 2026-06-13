@@ -66,6 +66,7 @@ int      host_should_quit(void);
 void     host_present_tick(void);
 int      host_peek_game_msg(uint32_t lpMsg, int remove);
 int      host_translate_accel(uint32_t accelVA, uint32_t lpMsg);
+void     host_dispatch_msg(uint32_t lpMsg);
 void     host_set_logpalette(uint32_t logpal);
 void     host_set_game_wndproc(uint32_t va);
 void     host_invalidate(void);

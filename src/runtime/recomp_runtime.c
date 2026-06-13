@@ -199,14 +199,23 @@ static uint32_t call_game_wndproc(uint32_t msg, uint32_t wp, uint32_t lp) {
 static LRESULT CALLBACK fury3_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE || m == WM_DESTROY) { g_quit = 1; PostQuitMessage(0); return 0; }
     if (m == WM_KEYDOWN && w == VK_ESCAPE) { g_quit = 1; }
-    if (m == WM_KEYDOWN || m == WM_CHAR || m == WM_KEYUP)
-        fprintf(stderr, "[wndproc] msg=0x%X wParam=0x%X -> game proc 0x%X\n", m, (uint32_t)w, g_game_wndproc);
     /* Bridge into the game's lifted WndProc (its WM_PAINT blits the DIB, its key
      * handlers set the input flag). Full CPU+FPU state is saved/restored. */
     if (g_game_wndproc) { call_game_wndproc(m, (uint32_t)w, (uint32_t)l); }
     return DefWindowProcA(h, m, w, l);
 }
 void host_set_game_wndproc(uint32_t va) { g_game_wndproc = va; }
+
+/* DispatchMessageA: route a game MSG to the game's WndProc. Some game loops poll
+ * an input flag ([0x541F14]) that only the WndProc sets on WM_KEYDOWN, so the
+ * dispatch must actually reach it -- a no-op stub would hang those loops. */
+void host_dispatch_msg(uint32_t lpMsg) {
+    if (!lpMsg || !g_game_wndproc) return;
+    uint32_t m = MEM32(lpMsg + 4), w = MEM32(lpMsg + 8), l = MEM32(lpMsg + 12);
+    if (m == WM_CLOSE || m == WM_DESTROY) { g_quit = 1; return; }
+    if (m == WM_KEYDOWN && w == VK_ESCAPE) g_quit = 1;
+    call_game_wndproc(m, w, l);
+}
 
 /* Translate an accelerator key into a WM_COMMAND sent to the game's WndProc.
  * The game's front-end keys (F2 = New Game -> command 32784, etc.) are an
@@ -370,14 +379,22 @@ void host_present_tick(void) {
     /* No real keyboard focus in headless testing: synthesize F2 (New Game, per
      * the Quick-Help dialog) / Enter periodically. Posted to the real queue so
      * host_peek_game_msg() hands them to the game's own input loop. */
-    static int f2_sent = 0;
+    static int f2_sent = 0; static uint32_t last_key = 0;
     if (g_hwnd && !f2_sent && host_millis() > 3000) {
-        f2_sent = 1;
+        f2_sent = 1; last_key = host_millis();
         WPARAM vk = VK_F2;                       /* New Game -- fired once */
         LPARAM sc = (LPARAM)(MapVirtualKeyA((UINT)vk, 0) << 16);
         PostMessageA(g_hwnd, WM_KEYDOWN, vk, sc | 1);
         PostMessageA(g_hwnd, WM_KEYUP,   vk, sc | 0xC0000001);
         fprintf(stderr, "[input] injected F2 (New Game)\n");
+    } else if (g_hwnd && f2_sent && host_millis() - last_key > 1500) {
+        /* After New Game, the briefing/ready screens wait on a keypress
+         * ([0x541F14], set by the WndProc); nudge them along with Enter. */
+        last_key = host_millis();
+        WPARAM vk = VK_RETURN;
+        LPARAM sc = (LPARAM)(MapVirtualKeyA((UINT)vk, 0) << 16);
+        PostMessageA(g_hwnd, WM_KEYDOWN, vk, sc | 1);
+        PostMessageA(g_hwnd, WM_KEYUP,   vk, sc | 0xC0000001);
     }
     /* Present whichever surface has the most content (the active buffer); also
      * consider the game's 320x200 work buffer at [0x4EBC48]. */
