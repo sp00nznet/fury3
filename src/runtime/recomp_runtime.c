@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include "recomp_types.h"
 #include "imports.h"
 
@@ -97,6 +98,219 @@ uint32_t shim_alloc(uint32_t n) { return shim_alloc_aligned(n, 16); }
 /* Milliseconds since runtime start (for timeGetTime/GetTickCount shims). */
 static DWORD g_start_tick = 0;
 uint32_t host_millis(void) { return (uint32_t)(GetTickCount() - g_start_tick); }
+
+/* ============================================================
+ * Host file + INI I/O (backed by the real game directory).
+ *
+ * The game uses paths like ".\system\fury3.ini", "C:\FURY3\data\...", or bare
+ * "mapback.raw". We translate them all to live under FURY3_GAME_ROOT so reads/
+ * writes hit real files. Implemented here (where windows.h is available);
+ * shims_impl.c calls these.
+ * ============================================================ */
+#define FURY3_GAME_ROOT "gamedata"
+
+/* Read a NUL-terminated string out of simulated memory into a host buffer. */
+static void sim_read_str(uint32_t va, char* out, int outsz) {
+    int i = 0;
+    if (!va) { out[0] = 0; return; }
+    for (; i < outsz - 1; i++) { uint8_t c = MEM8(va + i); if (!c) break; out[i] = (char)c; }
+    out[i] = 0;
+}
+
+/* ---- basename index: the game opens many assets by bare name (e.g. "laser.bin"
+ * really MODELS/LASER.BIN). We scan the game tree once and resolve a bare name to
+ * its real path when the literal path doesn't exist. ---- */
+#define FURY3_MAX_INDEX 8192
+static char  g_idx_name[FURY3_MAX_INDEX][28];   /* lowercase basename */
+static char  g_idx_path[FURY3_MAX_INDEX][260];  /* full host path     */
+static int   g_idx_count = 0;
+
+static void index_dir(const char* dir) {
+    char pat[300]; snprintf(pat, sizeof(pat), "%s/*", dir);
+    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.cFileName[0] == '.') continue;
+        char full[300]; snprintf(full, sizeof(full), "%s/%s", dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) index_dir(full);
+        else if (g_idx_count < FURY3_MAX_INDEX) {
+            int i = 0; for (; fd.cFileName[i] && i < 27; i++)
+                g_idx_name[g_idx_count][i] = (char)tolower((unsigned char)fd.cFileName[i]);
+            g_idx_name[g_idx_count][i] = 0;
+            snprintf(g_idx_path[g_idx_count], 260, "%s", full);
+            g_idx_count++;
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+void host_index_build(void) { g_idx_count = 0; index_dir(FURY3_GAME_ROOT); }
+
+/* If `host` doesn't exist, try to resolve its basename via the index. */
+static void index_resolve(char* host, int hostsz) {
+    DWORD a = GetFileAttributesA(host);
+    if (a != INVALID_FILE_ATTRIBUTES) return;            /* exact path exists */
+    const char* b = host; for (const char* p = host; *p; p++) if (*p == '/' || *p == '\\') b = p + 1;
+    char low[64]; int i = 0; for (; b[i] && i < 63; i++) low[i] = (char)tolower((unsigned char)b[i]); low[i] = 0;
+    for (int k = 0; k < g_idx_count; k++)
+        if (!strcmp(g_idx_name[k], low)) { snprintf(host, hostsz, "%s", g_idx_path[k]); return; }
+}
+
+/* Translate a game path to a host path under the game root. */
+void host_translate_path(uint32_t va, char* out, int outsz) {
+    char p[512]; sim_read_str(va, p, sizeof(p));
+    for (char* q = p; *q; q++) if (*q == '\\') *q = '/';
+    const char* rel = p;
+    /* strip a drive letter ("c:/...") */
+    if (rel[0] && rel[1] == ':') rel += 2;
+    /* strip everything up to and incl. a "fury3/" segment, else a leading "./" or "/" */
+    char low[512]; int i; for (i = 0; rel[i] && i < 511; i++) low[i] = (char)tolower((unsigned char)rel[i]); low[i] = 0;
+    char* f = strstr(low, "fury3/");
+    if (f) rel += (f - low) + 6;
+    else { if (rel[0] == '.' && rel[1] == '/') rel += 2; else if (rel[0] == '/') rel += 1; }
+    snprintf(out, outsz, "%s/%s", FURY3_GAME_ROOT, rel);
+    index_resolve(out, outsz);   /* fall back to basename match if exact path missing */
+}
+
+/* File handle table: sim handle = index + base. */
+#define FURY3_HANDLE_BASE 0x000A0000u
+#define FURY3_MAX_FILES   64
+static HANDLE g_files[FURY3_MAX_FILES];
+
+uint32_t host_file_open(uint32_t name_va, uint32_t access, uint32_t disp) {
+    char host[600]; host_translate_path(name_va, host, sizeof(host));
+    DWORD acc = (access & 0x40000000u) ? GENERIC_WRITE : GENERIC_READ;
+    if (access & 0x80000000u) acc = GENERIC_READ;
+    DWORD cd = OPEN_EXISTING;
+    if (disp == 2) cd = CREATE_ALWAYS;            /* CREATE_ALWAYS */
+    else if (disp == 1) cd = CREATE_NEW;
+    else if (disp == 4) cd = OPEN_ALWAYS;
+    HANDLE h = CreateFileA(host, acc, FILE_SHARE_READ, NULL, cd, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        fprintf(stderr, "[io] open FAILED: %s\n", host);
+        return 0xFFFFFFFFu;
+    }
+    for (int i = 0; i < FURY3_MAX_FILES; i++) if (!g_files[i]) {
+        g_files[i] = h;
+        return FURY3_HANDLE_BASE + i;
+    }
+    CloseHandle(h); return 0xFFFFFFFFu;
+}
+static HANDLE handle_of(uint32_t sh) {
+    uint32_t i = sh - FURY3_HANDLE_BASE;
+    return (i < FURY3_MAX_FILES) ? g_files[i] : NULL;
+}
+uint32_t host_file_read(uint32_t sh, uint32_t buf_va, uint32_t n) {
+    HANDLE h = handle_of(sh); if (!h) return 0;
+    DWORD got = 0; ReadFile(h, (void*)(uintptr_t)ADDR(buf_va), n, &got, NULL);
+    return got;
+}
+uint32_t host_file_write(uint32_t sh, uint32_t buf_va, uint32_t n) {
+    HANDLE h = handle_of(sh); if (!h) return 0;
+    DWORD put = 0; WriteFile(h, (void*)(uintptr_t)ADDR(buf_va), n, &put, NULL);
+    return put;
+}
+uint32_t host_file_seek(uint32_t sh, int32_t dist, uint32_t method) {
+    HANDLE h = handle_of(sh); if (!h) return 0xFFFFFFFFu;
+    return (uint32_t)SetFilePointer(h, dist, NULL, method);
+}
+uint32_t host_file_size(uint32_t sh) {
+    HANDLE h = handle_of(sh); if (!h) return 0xFFFFFFFFu;
+    return (uint32_t)GetFileSize(h, NULL);
+}
+void host_file_close(uint32_t sh) {
+    uint32_t i = sh - FURY3_HANDLE_BASE;
+    if (i < FURY3_MAX_FILES && g_files[i]) { CloseHandle(g_files[i]); g_files[i] = NULL; }
+}
+int host_file_getc(uint32_t sh) {
+    HANDLE h = handle_of(sh); if (!h) return -1;
+    uint8_t b; DWORD got = 0;
+    if (!ReadFile(h, &b, 1, &got, NULL) || got != 1) return -1;
+    return b;
+}
+int host_is_file(uint32_t sh) { return sh >= FURY3_HANDLE_BASE && sh < FURY3_HANDLE_BASE + FURY3_MAX_FILES; }
+
+/* fopen returns a pointer to a real (mapped) MSVC-style FILE struct, because the
+ * game dereferences it (the getc() macro reads _cnt/_ptr, code reads _file). We
+ * keep _cnt=0 so getc always falls through to _filbuf, and stash our file-slot
+ * index in _file (+16). Stream->handle conversion reads _file back. */
+#define FILE_CNT  4    /* int _cnt   */
+#define FILE_FLAG 12   /* int _flag  */
+#define FILE_FILE 16   /* int _file  */
+#define FILE_STRUCT_SIZE 32
+
+uint32_t host_fopen(uint32_t name_va, uint32_t mode_va) {
+    char m[16]; sim_read_str(mode_va, m, sizeof(m));
+    uint32_t access = 0x80000000u, disp = 3 /*OPEN_EXISTING*/;
+    for (char* p = m; *p; p++) {
+        if (*p == 'w') { access = 0x40000000u; disp = 2 /*CREATE_ALWAYS*/; }
+        else if (*p == 'a') { access = 0x40000000u; disp = 4 /*OPEN_ALWAYS*/; }
+        else if (*p == '+') { access = 0xC0000000u; }
+    }
+    uint32_t h = host_file_open(name_va, access, disp);
+    if (h == 0xFFFFFFFFu) return 0;                 /* fopen -> NULL on failure */
+    uint32_t i = h - FURY3_HANDLE_BASE;
+    uint32_t f = shim_alloc(FILE_STRUCT_SIZE);
+    for (int o = 0; o < FILE_STRUCT_SIZE; o += 4) MEM32(f + o) = 0;
+    MEM32(f + FILE_CNT) = 0;                         /* getc -> _filbuf */
+    MEM32(f + FILE_FILE) = i;                        /* our file-slot index */
+    MEM32(f + FILE_FLAG) = (access == 0x80000000u) ? 1 : 2;
+    return f;
+}
+/* Map a FILE* stream (our struct) to its sim file handle; 0 for console/_iob. */
+uint32_t host_stream_handle(uint32_t stream_va) {
+    if (stream_va < FURY3_HEAP_BASE) return 0;      /* _iob stdout/stderr/stdin */
+    uint32_t i = MEM32(stream_va + FILE_FILE);
+    return (i < FURY3_MAX_FILES) ? FURY3_HANDLE_BASE + i : 0;
+}
+/* Set/clear the EOF flag on a stream after a read. */
+void host_stream_set_eof(uint32_t stream_va, int eof) {
+    if (stream_va >= FURY3_HEAP_BASE) {
+        uint32_t fl = MEM32(stream_va + FILE_FLAG);
+        MEM32(stream_va + FILE_FLAG) = eof ? (fl | 0x10) : (fl & ~0x10u);
+    }
+}
+
+/* stat(): fill an MSVC _stat struct (st_mode@+4, st_size@+16) for a game path.
+ * Returns 0 if the file exists, -1 otherwise. */
+uint32_t host_stat(uint32_t name_va, uint32_t buf_va) {
+    char host[600]; host_translate_path(name_va, host, sizeof(host));
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    if (!GetFileAttributesExA(host, GetFileExInfoStandard, &fad)) {
+        fprintf(stderr, "[io] stat FAILED: %s\n", host);
+        return 0xFFFFFFFFu;
+    }
+    for (int o = 0; o < 32; o += 4) MEM32(buf_va + o) = 0;
+    int dir = (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    MEM16(buf_va + 4) = (uint16_t)(dir ? 0x4000 : 0x8000) | 0x1B6;  /* st_mode */
+    MEM32(buf_va + 16) = fad.nFileSizeLow;                          /* st_size */
+    return 0;
+}
+
+/* INI: delegate to the real Win32 profile API with a translated file path. */
+uint32_t host_ini_string(uint32_t sect, uint32_t key, uint32_t def,
+                         uint32_t buf, uint32_t bufsz, uint32_t file) {
+    char s[128], k[128], d[256], host[600];
+    sim_read_str(sect, s, sizeof(s)); sim_read_str(key, k, sizeof(k));
+    sim_read_str(def, d, sizeof(d));  host_translate_path(file, host, sizeof(host));
+    char tmp[1024];
+    DWORD n = GetPrivateProfileStringA(s, key ? k : NULL, d, tmp, sizeof(tmp), host);
+    n = n < bufsz ? n : (bufsz ? bufsz - 1 : 0);
+    for (DWORD i = 0; i < n; i++) MEM8(buf + i) = (uint8_t)tmp[i];
+    if (bufsz) MEM8(buf + n) = 0;
+    return n;
+}
+uint32_t host_ini_int(uint32_t sect, uint32_t key, uint32_t def, uint32_t file) {
+    char s[128], k[128], host[600];
+    sim_read_str(sect, s, sizeof(s)); sim_read_str(key, k, sizeof(k));
+    host_translate_path(file, host, sizeof(host));
+    return (uint32_t)GetPrivateProfileIntA(s, k, (int)def, host);
+}
+uint32_t host_ini_write(uint32_t sect, uint32_t key, uint32_t val, uint32_t file) {
+    char s[128], k[128], v[256], host[600];
+    sim_read_str(sect, s, sizeof(s)); sim_read_str(key, k, sizeof(k));
+    sim_read_str(val, v, sizeof(v));  host_translate_path(file, host, sizeof(host));
+    return WritePrivateProfileStringA(s, key ? k : NULL, val ? v : NULL, host) ? 1 : 0;
+}
 
 /* Copy a host C string into simulated memory; returns its VA. */
 uint32_t shim_strdup(const char* s) {
@@ -280,6 +494,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     g_start_tick = GetTickCount();
+    host_index_build();
     AddVectoredExceptionHandler(1, veh);
     if (!setup(argv[1])) return 1;
     printf("[*] runtime initialized.\n");

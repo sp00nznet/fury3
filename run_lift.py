@@ -32,6 +32,19 @@ COND_JUMPS = {'je','jne','jz','jnz','ja','jae','jb','jbe','jg','jge','jl','jle',
 # hand-written and the dispatch table still points at it.
 HOST_SHIM = {
     0x00450AE7,  # _sprintf
+    0x00452523,  # printf  -> host stderr (null-safe)
+    # CRT stdio family -> host file layer (the lifted _iob FILE table isn't viable)
+    0x0045250C,  # _fopen
+    0x004508F0,  # _fclose
+    0x00450963,  # _fread
+    0x0045277C,  # _fwrite
+    0x004525BA,  # _fseek
+    0x004529F0,  # _ftell
+    0x0045235E,  # _filbuf (buffered getc)
+    0x00452259,  # _fgets
+    0x0045249E,  # _fprintf
+    0x0045337F,  # _fflush
+    0x0045C1D1,  # _stat
 }
 FPU_CMP = {'EQ':'==','NE':'!=','B':'<','BE':'<=','A':'>','AE':'>=',
            'L':'<','LE':'<=','G':'>','GE':'>='}

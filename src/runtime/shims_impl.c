@@ -56,13 +56,7 @@ void imp_GetEnvironmentStrings(void) {
 /* ---- std handles / file output ---- */
 void imp_GetStdHandle(void)  { RET(0xF0000000u | (ARG(0) & 0xFu)); STDRET(1); }
 void imp_SetStdHandle(void)  { RET(1); STDRET(2); }
-void imp_GetFileType(void)   { RET(2 /*FILE_TYPE_CHAR*/); STDRET(1); }
-void imp_WriteFile(void) {     /* (hFile, lpBuffer, nToWrite, lpWritten, lpOverlapped) */
-    uint32_t buf = ARG(1), n = ARG(2), pw = ARG(3);
-    for (uint32_t i = 0; i < n; i++) fputc(MEM8(buf + i), stdout);
-    if (pw) MEM32(pw) = n;
-    RET(1); STDRET(5);
-}
+/* GetFileType + WriteFile are defined below (file-I/O aware). */
 
 /* ---- startup info ---- */
 void imp_GetStartupInfoA(void) { /* (LPSTARTUPINFOA) - 68 bytes */
@@ -98,24 +92,19 @@ void imp_GlobalMemoryStatus(void) { /* (LPMEMORYSTATUS) - 32 bytes */
  * These replace lifted library code whose internals aren't worth debugging.
  * ============================================================ */
 
-/* _sprintf(char *buf, const char *fmt, ...)  — sub_00450AE7.
- * cdecl/varargs: at entry [esp]=dummy ret, [esp+4]=buf, [esp+8]=fmt, args follow.
- * Reads the format + args from simulated memory, formats each conversion with the
- * host CRT, and writes the result into the simulated dest buffer. Returns length
- * in EAX and pops only the dummy return address (caller cleans the varargs). */
-void sub_00450AE7(void) {
-    uint32_t buf = MEM32(g_esp + 4);
-    uint32_t fmt = MEM32(g_esp + 8);
-    uint32_t ap  = g_esp + 12;          /* first vararg */
-    uint32_t out = buf;
-    char spec[64]; char tmp[1024]; char hoststr[2048];
-
+/* Shared null-safe formatter: reads a printf format + varargs from simulated
+ * memory (args at sim VA `ap`), formats each conversion with the host CRT, and
+ * writes the result into host buffer `dest`. A null %s prints "(null)" (the MSVC
+ * behaviour) instead of dereferencing 0. Returns the length written. */
+static int sim_format(uint32_t fmt, uint32_t ap, char* dest, int destsz) {
+    char spec[64], tmp[1200], hoststr[4096];
+    int out = 0;
+    #define PUT(ch) do { if (out < destsz - 1) dest[out++] = (ch); } while (0)
     for (uint32_t f = fmt; MEM8(f); ) {
         char c = (char)MEM8(f++);
-        if (c != '%') { MEM8(out++) = (uint8_t)c; continue; }
-        /* copy the whole conversion spec into `spec`, capturing '*' width/prec */
+        if (c != '%') { PUT(c); continue; }
         int si = 0; spec[si++] = '%';
-        int star_args = 0; uint32_t starv[2] = {0,0};
+        int star_args = 0; uint32_t starv[2] = {0, 0};
         for (;;) {
             char d = (char)MEM8(f++);
             if (si < (int)sizeof(spec) - 2) spec[si++] = d;
@@ -123,22 +112,20 @@ void sub_00450AE7(void) {
             if (d == '%' || d == 'c' || d == 's' || d == 'd' || d == 'i' || d == 'u' ||
                 d == 'x' || d == 'X' || d == 'o' || d == 'p' || d == 'e' || d == 'E' ||
                 d == 'f' || d == 'g' || d == 'G' || d == 0) break;
-            /* else: flags/width/precision/length-modifier -> keep scanning */
         }
         spec[si] = 0;
         char conv = spec[si - 1];
-        /* strip an 'l'/'h' length modifier the host doesn't need for 32-bit */
         for (int k = 0; spec[k]; k++) if (spec[k] == 'l' || spec[k] == 'h') {
             for (int j = k; spec[j]; j++) spec[j] = spec[j + 1];
             k--;
         }
-        if (conv == '%') { MEM8(out++) = '%'; continue; }
-
+        if (conv == '%') { PUT('%'); continue; }
         int n = 0;
         if (conv == 's') {
             uint32_t sva = MEM32(ap); ap += 4;
             uint32_t h = 0;
-            while (h < sizeof(hoststr) - 1 && MEM8(sva + h)) { hoststr[h] = (char)MEM8(sva + h); h++; }
+            if (sva) while (h < sizeof(hoststr) - 1 && MEM8(sva + h)) { hoststr[h] = (char)MEM8(sva + h); h++; }
+            else { const char* nul = "(null)"; for (; nul[h]; h++) hoststr[h] = nul[h]; }
             hoststr[h] = 0;
             if (star_args == 2) n = snprintf(tmp, sizeof(tmp), spec, starv[0], starv[1], hoststr);
             else if (star_args == 1) n = snprintf(tmp, sizeof(tmp), spec, starv[0], hoststr);
@@ -147,7 +134,6 @@ void sub_00450AE7(void) {
             uint32_t v = MEM32(ap); ap += 4;
             n = snprintf(tmp, sizeof(tmp), spec, (int)(v & 0xFF));
         } else if (conv == 'e' || conv == 'E' || conv == 'f' || conv == 'g' || conv == 'G') {
-            /* doubles are 8 bytes on the stack */
             union { uint64_t u; double d; } u; u.u = MEM32(ap) | ((uint64_t)MEM32(ap + 4) << 32); ap += 8;
             n = snprintf(tmp, sizeof(tmp), spec, u.d);
         } else { /* d i u x X o p */
@@ -156,11 +142,138 @@ void sub_00450AE7(void) {
             else if (star_args == 1) n = snprintf(tmp, sizeof(tmp), spec, starv[0], v);
             else n = snprintf(tmp, sizeof(tmp), spec, v);
         }
-        for (int k = 0; k < n && k < (int)sizeof(tmp); k++) MEM8(out++) = (uint8_t)tmp[k];
+        for (int k = 0; k < n && k < (int)sizeof(tmp); k++) PUT(tmp[k]);
     }
-    MEM8(out) = 0;
-    RET(out - buf);
+    dest[out] = 0;
+    #undef PUT
+    return out;
+}
+
+/* _sprintf(buf, fmt, ...) — sub_00450AE7. cdecl: [esp]=dummy ret, +4=buf, +8=fmt. */
+void sub_00450AE7(void) {
+    uint32_t buf = MEM32(g_esp + 4);
+    static char hostbuf[8192];
+    int n = sim_format(MEM32(g_esp + 8), g_esp + 12, hostbuf, sizeof(hostbuf));
+    for (int i = 0; i < n; i++) MEM8(buf + i) = (uint8_t)hostbuf[i];
+    MEM8(buf + n) = 0;
+    RET(n);
     g_esp += 4;          /* pop dummy ret only (cdecl: caller cleans args) */
+}
+
+/* printf(fmt, ...) — sub_00452523. Debug output -> host stderr, null-safe. */
+void sub_00452523(void) {
+    static char hostbuf[8192];
+    int n = sim_format(MEM32(g_esp + 4), g_esp + 8, hostbuf, sizeof(hostbuf));
+    fputs(hostbuf, stderr);
+    RET(n);
+    g_esp += 4;
+}
+
+/* ============================================================
+ * CRT stdio family, host-shimmed onto the real file layer.
+ * The game does its file I/O through fopen/fread/fseek/... and the lifted CRT
+ * _iob FILE table is not viable, so we replace the family wholesale. fopen
+ * returns one of our file handles (>= 0xA0000); any other "stream" value (the
+ * _iob stdout/stderr entries) is treated as a console stream -> host stderr.
+ * All are cdecl: [esp]=dummy ret, args at +4.
+ * ============================================================ */
+void sub_0045250C(void) {   /* _fopen(name, mode) -> FILE* (our struct) or NULL */
+    RET(host_fopen(MEM32(g_esp + 4), MEM32(g_esp + 8))); g_esp += 4;
+}
+void sub_004508F0(void) {   /* _fclose(stream) */
+    uint32_t h = host_stream_handle(MEM32(g_esp + 4));
+    if (h) host_file_close(h);
+    RET(0); g_esp += 4;
+}
+void sub_00450963(void) {   /* _fread(ptr, size, n, stream) -> items */
+    uint32_t ptr = MEM32(g_esp + 4), sz = MEM32(g_esp + 8),
+             n = MEM32(g_esp + 12), h = host_stream_handle(MEM32(g_esp + 16));
+    uint32_t items = 0;
+    if (h && sz) items = host_file_read(h, ptr, sz * n) / sz;
+    RET(items); g_esp += 4;
+}
+void sub_0045277C(void) {   /* _fwrite(ptr, size, n, stream) -> items */
+    uint32_t ptr = MEM32(g_esp + 4), sz = MEM32(g_esp + 8),
+             n = MEM32(g_esp + 12), s = MEM32(g_esp + 16), h = host_stream_handle(s);
+    if (h) { RET(sz ? host_file_write(h, ptr, sz * n) / sz : 0); }
+    else { for (uint32_t i = 0; i < sz * n; i++) fputc(MEM8(ptr + i), stderr); RET(n); }
+    g_esp += 4;
+}
+void sub_004525BA(void) {   /* _fseek(stream, offset, origin) */
+    uint32_t h = host_stream_handle(MEM32(g_esp + 4));
+    if (h) host_file_seek(h, (int32_t)MEM32(g_esp + 8), MEM32(g_esp + 12));
+    RET(0); g_esp += 4;
+}
+void sub_004529F0(void) {   /* _ftell(stream) */
+    uint32_t h = host_stream_handle(MEM32(g_esp + 4));
+    RET(h ? host_file_seek(h, 0, 1 /*FILE_CURRENT*/) : 0); g_esp += 4;
+}
+void sub_0045235E(void) {   /* _filbuf(stream) -> next byte or EOF (getc fallthrough) */
+    uint32_t s = MEM32(g_esp + 4), h = host_stream_handle(s);
+    int c = h ? host_file_getc(h) : -1;
+    host_stream_set_eof(s, c < 0);
+    RET((uint32_t)c); g_esp += 4;
+}
+void sub_00452259(void) {   /* _fgets(buf, n, stream) -> buf or NULL */
+    uint32_t buf = MEM32(g_esp + 4), n = MEM32(g_esp + 8), h = host_stream_handle(MEM32(g_esp + 12));
+    if (!h || n == 0) { RET(0); g_esp += 4; return; }
+    uint32_t i = 0; int c = -1;
+    while (i + 1 < n) { c = host_file_getc(h); if (c < 0) break; MEM8(buf + i++) = (uint8_t)c; if (c == '\n') break; }
+    MEM8(buf + i) = 0;
+    RET(i ? buf : 0); g_esp += 4;
+}
+void sub_0045249E(void) {   /* _fprintf(stream, fmt, ...) */
+    static char hostbuf[8192];
+    static uint32_t scratch = 0;
+    uint32_t h = host_stream_handle(MEM32(g_esp + 4));
+    int n = sim_format(MEM32(g_esp + 8), g_esp + 12, hostbuf, sizeof(hostbuf));
+    if (h) {
+        if (!scratch) scratch = shim_alloc(8192);
+        for (int i = 0; i < n; i++) MEM8(scratch + i) = (uint8_t)hostbuf[i];
+        host_file_write(h, scratch, (uint32_t)n);
+    } else {
+        fputs(hostbuf, stderr);
+    }
+    RET(n); g_esp += 4;
+}
+void sub_0045337F(void) { RET(0); g_esp += 4; }   /* _fflush(stream) */
+void sub_0045C1D1(void) {   /* _stat(path, buf) */
+    RET(host_stat(MEM32(g_esp + 4), MEM32(g_esp + 8))); g_esp += 4;
+}
+
+/* ---- file I/O (backed by the real game directory via runtime helpers) ---- */
+void imp_CreateFileA(void) {   /* (name, access, share, sa, disp, flags, template) */
+    RET(host_file_open(ARG(0), ARG(1), ARG(4))); STDRET(7);
+}
+void imp_ReadFile(void) {      /* (h, buf, n, *read, ovl) */
+    uint32_t got = host_file_read(ARG(0), ARG(1), ARG(2));
+    if (ARG(3)) MEM32(ARG(3)) = got;
+    RET(1); STDRET(5);
+}
+void imp_WriteFile(void) {     /* (h, buf, n, *written, ovl) */
+    uint32_t h = ARG(0), got;
+    if (h >= 0x000A0000u && h < 0x000A0040u) got = host_file_write(h, ARG(1), ARG(2));
+    else { uint32_t buf=ARG(1),n=ARG(2); for(uint32_t i=0;i<n;i++) fputc(MEM8(buf+i),stdout); got=n; }
+    if (ARG(3)) MEM32(ARG(3)) = got;
+    RET(1); STDRET(5);
+}
+void imp_SetFilePointer(void) { RET(host_file_seek(ARG(0), (int32_t)ARG(1), ARG(3))); STDRET(4); }
+void imp_CloseHandle(void)    { host_file_close(ARG(0)); RET(1); STDRET(1); }
+void imp_GetFileSize(void)    { RET(host_file_size(ARG(0))); STDRET(2); }
+void imp_GetFileType(void) {   /* real files = FILE_TYPE_DISK(1); std handles = CHAR(2) */
+    uint32_t h = ARG(0);
+    RET((h >= 0x000A0000u && h < 0x000A0040u) ? 1 : 2); STDRET(1);
+}
+
+/* ---- INI config (real FURY3.INI via runtime helpers) ---- */
+void imp_GetPrivateProfileStringA(void) { /* (sect,key,def,buf,size,file) */
+    RET(host_ini_string(ARG(0), ARG(1), ARG(2), ARG(3), ARG(4), ARG(5))); STDRET(6);
+}
+void imp_GetPrivateProfileIntA(void) {    /* (sect,key,def,file) */
+    RET(host_ini_int(ARG(0), ARG(1), ARG(2), ARG(3))); STDRET(4);
+}
+void imp_WritePrivateProfileStringA(void){ /* (sect,key,val,file) */
+    RET(host_ini_write(ARG(0), ARG(1), ARG(2), ARG(3))); STDRET(4);
 }
 
 /* ---- diagnostics ---- */

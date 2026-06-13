@@ -82,8 +82,15 @@ faults downstream of **stubbed resource/asset loading** — which is Phase 7. Se
 [docs/PHASE6.md](docs/PHASE6.md) and the [progress log](#progress-log).
 
 ```
-[##################################------]  Phase 6→7 / 8  ·  Boots to main loop; real subsystems next
+[####################################----]  Phase 7 / 8  ·  Runs 2.7M calls on real data; rendering next
 ```
+
+🟢 **Phase 7 — Real I/O & assets: in progress.** Built a complete host-backed file +
+CRT-stdio shim layer, extracted the game's real **POD data archives** (3,581 asset
+files), and added a basename index. The game now **boots, loads its real palette and
+data, and runs ~2.7 million function calls deep into its own model/asset-loading
+logic**. Remaining: the game's POD virtual-FS + the DIB/StretchBlt render path → first
+pixels. See [docs/PHASE7.md](docs/PHASE7.md).
 
 | Phase | What | State |
 |------:|------|:-----:|
@@ -158,6 +165,23 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-13 — Phase 7: real data, 2.7M calls deep
+Gave the running game real file I/O and its actual assets. Full writeup in
+[docs/PHASE7.md](docs/PHASE7.md).
+
+- Host-shimmed the **whole CRT stdio family** (fopen/fread/fseek/fgets/fprintf/…)
+  onto real files — `fopen` returns a real mapped FILE struct since the game
+  dereferences it. Plus `CreateFile`/`ReadFile`, `_stat`, real `GetPrivateProfile*`,
+  and a null-safe `sprintf`/`printf`/`fprintf`.
+- Wrote `tools/extract_pod.py` and unpacked the game's **POD archives** (startup.pod
+  4 MB + fury3.pod 44 MB) → **3,581 real asset files** (ART/LEVELS/MODELS/MUSIC/…).
+- Added a **basename index** so bare-name asset opens (`laser.bin` → `MODELS/LASER.BIN`)
+  resolve, and a `pod.ini` manifest.
+- Result: the game **boots, loads its real VGA palette + data, parses config/data
+  files, and runs ~2,676,410 function calls** into actual model/asset loading.
+- Remaining: the game's own POD virtual-FS mount + the DIB/StretchBlt render path
+  for first pixels. (No lifter changes this phase — all project-side runtime/shims.)
 
 ### 2026-06-13 — Phase 6: it boots into the main loop
 Two more lifter fixes took it from "stuck before the window" to running its whole

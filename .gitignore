@@ -30,3 +30,6 @@ analysis/*.csv
 *.user
 Thumbs.db
 .DS_Store
+
+# Extracted game assets (copyright; regenerate from your Fury3 CD/zip)
+gamedata/

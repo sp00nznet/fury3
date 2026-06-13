@@ -32,6 +32,25 @@ uint32_t shim_alloc_aligned(uint32_t n, uint32_t align);
 uint32_t shim_strdup(const char* s);
 uint32_t host_millis(void);
 
+/* Host file + INI I/O (recomp_runtime.c), backed by the real game directory. */
+void     host_translate_path(uint32_t va, char* out, int outsz);
+uint32_t host_file_open(uint32_t name_va, uint32_t access, uint32_t disp);
+uint32_t host_file_read(uint32_t sh, uint32_t buf_va, uint32_t n);
+uint32_t host_file_write(uint32_t sh, uint32_t buf_va, uint32_t n);
+uint32_t host_file_seek(uint32_t sh, int32_t dist, uint32_t method);
+uint32_t host_file_size(uint32_t sh);
+void     host_file_close(uint32_t sh);
+int      host_file_getc(uint32_t sh);
+int      host_is_file(uint32_t sh);
+uint32_t host_fopen(uint32_t name_va, uint32_t mode_va);
+uint32_t host_stream_handle(uint32_t stream_va);
+void     host_stream_set_eof(uint32_t stream_va, int eof);
+uint32_t host_ini_string(uint32_t sect, uint32_t key, uint32_t def, uint32_t buf, uint32_t bufsz, uint32_t file);
+uint32_t host_ini_int(uint32_t sect, uint32_t key, uint32_t def, uint32_t file);
+uint32_t host_ini_write(uint32_t sect, uint32_t key, uint32_t val, uint32_t file);
+uint32_t host_stat(uint32_t name_va, uint32_t buf_va);
+void     host_index_build(void);
+
 /* Generated bridge tables (imports_gen.c). */
 extern const recomp_dispatch_entry_t fury3_import_bridges[];
 extern const uint32_t fury3_import_bridge_count;
