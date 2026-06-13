@@ -82,16 +82,23 @@ faults downstream of **stubbed resource/asset loading** — which is Phase 7. Se
 [docs/PHASE6.md](docs/PHASE6.md) and the [progress log](#progress-log).
 
 ```
-[######################################--]  Phase 7 / 8  ·  FIRST PIXELS — the game renders!
+[#########################################-]  Phase 8  ·  it takes input and starts a New Game!
 ```
 
-🟢 **Phase 7 — First pixels! The game renders.** After an **8th lifter fix** (FPU
-`st(i)` operands lifted with the wrong capstone base — `ST0` is 114, not the hardcoded
-224 — producing out-of-bounds `_st[-110]` writes that corrupted memory everywhere), the
-recompiled Fury3 **renders its screen into the DIB and presents it to a real Win32
-window**, and the un-instrumented build is now stable. It boots, loads its real POD
-assets (3,581 files) through a full host I/O + heap + stdio layer, runs its frame loop,
-bridges its `WndProc`, and **draws pixels**. See [docs/PHASE7.md](docs/PHASE7.md).
+🟢 **Phase 8 — The game takes input and starts a New Game.** The "frozen title" was an
+**input-plumbing gap**, not a render bug: Fury3 reads keys from its *own* `PeekMessage`
+loop (its `WndProc` `DefWindowProc`s them), and its menu keys are an **accelerator
+table** (F2 → New Game). Now `PeekMessage` hands real input to the game, a
+`TranslateAccelerator` shim turns F2 into the New-Game `WM_COMMAND`, and a host `fscanf`
+lets the game parse its text manifests — so **New Game runs**: it reads its campaign
+`mission.ini`, opens the first level file, and builds its mission table. (Also fixed a
+disassembler gap — a function reached only via a jmp-thunk chain that IDA dropped,
+surfacing as `ITAIL: unresolved`.) See [docs/PHASE8.md](docs/PHASE8.md).
+
+🟢 **Phase 7 — First pixels.** An **8th lifter fix** (FPU `st(i)` operands lifted with
+the wrong capstone base — `ST0` is 114, not 224 — producing out-of-bounds `_st[-110]`
+writes) made the un-instrumented build stable and the game **render its screen into the
+DIB**, presented to a real Win32 window. See [docs/PHASE7.md](docs/PHASE7.md).
 
 | Phase | What | State |
 |------:|------|:-----:|
@@ -102,8 +109,8 @@ bridges its `WndProc`, and **draws pixels**. See [docs/PHASE7.md](docs/PHASE7.md
 | 4 | Shim layer — runtime + 160 import bridges | ✅ done |
 | 5 | Build & link — single exe, 0 errors | ✅ done |
 | 6 | Bring-up — boots through CRT/WinMain/window into main loop | 🟢 ~done |
-| 7 | First pixels — real I/O + assets + DIB render | 🟢 ~done |
-| 8 | Playable — input/audio, fly the first canyon | ⬜ next |
+| 7 | First pixels — real I/O + assets + DIB render | 🟢 done |
+| 8 | Playable — input ✅, New Game ✅; mission-load + audio, fly the canyon | 🟢 in progress |
 
 ---
 
@@ -165,6 +172,22 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-13 — Phase 8: input works, New Game starts 🎮
+The title wasn't frozen on a bug — it was waiting for input we never delivered.
+- **The game reads keys from its own `PeekMessage` loop**, not its `WndProc` (which
+  forwards `WM_KEYDOWN` to `DefWindowProc`). Our shim consumed every message and
+  returned "no message," so the loop saw nothing. Now `PeekMessage`/`GetMessage` hand
+  real input to the game's `MSG`, while we dispatch only window-upkeep messages.
+- **F2 = New Game is an accelerator**, not a keystroke. Implemented
+  `TranslateAcceleratorA`/`LoadAcceleratorsA`: F2 → `WM_COMMAND 32784` into the
+  `WndProc`, which the game *does* handle. **New Game now runs.**
+- **Host `fscanf`**: the lifted MSVC scanf core bypassed our file layer, so manifest
+  parsing failed. A compact host reader fixed it — the game parses `mission.ini` and
+  its `.LVL` files (count + component filenames) and builds its campaign table.
+- **A function IDA dropped** (reached only via a jmp-thunk chain → `ITAIL: unresolved`)
+  is now recovered — the disasm fix went upstream to pcrecomp.
+- Next: drive "campaign loaded" → "fly this mission," load the level surfaces, wire audio.
 
 ### 2026-06-13 — Phase 7: FIRST PIXELS 🎉
 Fixed the bug behind both the crash and the blank screen — the game now renders.
