@@ -94,25 +94,42 @@ So the **render path fires**: a window is up, and the game has real framebuffers
 simulated memory) to draw into. The runtime auto-presents whichever surface has the
 most content on every message pump (`StretchDIBits` to the window).
 
+## Into the interactive state — and a WndProc bridge
+
+The game reaches its **interactive menu/idle state**: it prints `Texture cache size :
+512`, tries to play its intro movie (`system/story/fury.avi`, absent), shows a dialog
+(`DialogBoxParamA`), then settles into a steady **idle loop polling input**
+(`0x40171C`) at ~16 fps.
+
+It never calls GDI `StretchBlt`/`BitBlt` itself — because the game does its blit in
+its **own `WndProc` (`WM_PAINT`)**, and we had created the window with *our* WndProc.
+Fixed: `RegisterClassA` now captures the game's `WndProc` VA, `InvalidateRect`
+triggers a real `WM_PAINT`, and our window proc **bridges messages back into the
+game's lifted `WndProc`** (via `recomp_call_va`, saving/restoring callee-saved regs so
+the re-entrancy can't corrupt the game across its `PeekMessage`). The runtime also
+auto-presents the active DIB each pump.
+
 ## Where it stands now
 
-The game **runs its frame loop at ~16 fps** (480+ frames over 30 s — `PeekMessage`
-pumps, a `get_time()>>16` tick-sync per frame). But the framebuffers stay empty: the
-game loops without drawing yet. Rendering is gated behind a state transition /
-subsystem the game hasn't entered — it reaches the main loop but hasn't started its
-intro/draw path.
+The game **runs stably in its interactive idle loop** with the window up, its DIB
+surfaces created, the palette captured, and the WndProc bridged — but the framebuffers
+stay empty (no pixels drawn yet). The draw is gated deeper in the game's display/state
+logic: the menu/3D render hasn't been triggered (it idles past the missing intro AVI,
+likely waiting on input or a display path that routes through `DISPDIB.DLL`/`WING32.DLL`
+— both reported absent — rather than the GDI path we present).
 
 ## Current frontier
 
-1. **Start the draw.** The frame loop runs but no surface gets pixels — find what
-   gates the first render (an intro/menu state, an event/input it's waiting on, or a
-   subsystem whose init didn't complete) and get it to draw a frame.
+1. **Trigger the first draw.** The game idles interactively without rendering. Next:
+   establish *where* it draws (the menu via `WM_PAINT`, or the 3D view once a game is
+   started) — possibly feed input to advance state, or wire the DISPDIB/WinG present
+   path the game prefers — and confirm pixels land in a tracked surface.
 2. The game's POD virtual-FS (worked around via loose-disk extraction + a host
    file-length shim).
 
-The full chain is in place: real I/O, real assets, a heap, a window, DIB
-framebuffers, palette, and presentation. The last step is getting the game to put
-pixels in the buffer.
+Everything else is in place: real I/O, 3,581 real assets, a heap, a window, DIB
+framebuffers, palette, presentation, and a WndProc bridge. The last step is getting
+the game to put pixels in the buffer.
 
 ## Artifacts
 

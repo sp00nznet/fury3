@@ -70,14 +70,14 @@ MANUAL = {
  'GetPrivateProfileStringA','GetPrivateProfileIntA','WritePrivateProfileStringA',
  # display / render path
  'CreateWindowExA','GetDC','ReleaseDC','CreateDIBSection','SetDIBColorTable',
- 'StretchBlt','BitBlt','PeekMessageA','GetMessageA',
+ 'StretchBlt','BitBlt','PeekMessageA','GetMessageA','RegisterClassA','InvalidateRect',
 }
 
 # Shims that should return a non-zero "success/handle" default so early init code
 # that checks the return value keeps going. (Stubs still — just friendlier defaults.)
 NONZERO_DEFAULT = {
  'GetModuleHandleA','GetDC','CreateCompatibleDC','CreateDIBSection','CreatePalette','GetStockObject',
- 'SelectObject','RegisterClassA','CreateWindowExA','LoadIconA','LoadCursorA','GlobalAlloc','GlobalLock',
+ 'SelectObject','CreateWindowExA','LoadIconA','LoadCursorA','GlobalAlloc','GlobalLock',
  'GetCurrentProcess','GetStdHandle','BeginPaint','GetVersion','SelectPalette','LoadResource','LockResource',
  'FindResourceA','GetSystemMetrics','GetDesktopWindow',
  # report success so non-fatal startup steps don't abort

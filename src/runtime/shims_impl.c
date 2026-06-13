@@ -280,6 +280,13 @@ void imp_WritePrivateProfileStringA(void){ /* (sect,key,val,file) */
 }
 
 /* ---- display: real window + DIB blit ---- */
+void imp_RegisterClassA(void) {   /* (WNDCLASSA*) -> capture the game's WndProc (+4) */
+    host_set_game_wndproc(MEM32(MEM32(g_esp + 4) + 4));
+    RET(1); STDRET(1);
+}
+void imp_InvalidateRect(void) {   /* (hwnd, rect, erase) -> trigger a real WM_PAINT */
+    host_invalidate(); RET(1); STDRET(3);
+}
 void imp_CreateWindowExA(void) {  /* (exStyle, cls, name, style, x,y,w,h, parent, menu, inst, param) */
     RET(host_create_window(MEM32(g_esp + 12))); STDRET(12);
 }

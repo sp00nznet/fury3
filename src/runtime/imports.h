@@ -62,6 +62,8 @@ uint32_t host_create_dib(uint32_t pbmi_va, uint32_t ppvbits_va);
 void     host_set_dib_colors(uint32_t start, uint32_t n, uint32_t prgb_va);
 void     host_blit(void);
 int      host_pump(void);
+void     host_set_game_wndproc(uint32_t va);
+void     host_invalidate(void);
 
 /* Generated bridge tables (imports_gen.c). */
 extern const recomp_dispatch_entry_t fury3_import_bridges[];

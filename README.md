@@ -167,6 +167,21 @@ we apply to *your* binary.
 
 Newest first. This is the running diary of the recompilation.
 
+### 2026-06-13 — Phase 7: into the interactive menu/idle state
+Traced the game into its interactive state and bridged its window proc. Details in
+[docs/PHASE7.md](docs/PHASE7.md).
+
+- The game reaches its **interactive menu/idle loop**: `Texture cache size : 512`,
+  tries its intro movie (`story/fury.avi`, absent), then idles polling input at ~16fps.
+- It blits in its **own `WndProc` (`WM_PAINT`)**, which never ran (our window used our
+  proc). Fixed: `RegisterClassA` captures the game's WndProc, `InvalidateRect`
+  triggers real `WM_PAINT`, and our proc **bridges messages into the game's lifted
+  WndProc** (regs saved/restored for re-entrancy).
+- Runs stably in the idle loop — window up, DIBs created, palette + WndProc bridged —
+  but framebuffers are still empty: the draw is gated deeper (menu/3D render not yet
+  triggered; the game's preferred present path is DISPDIB/WinG, reported absent).
+- Next: trigger the first draw (feed input to advance state, or wire DISPDIB present).
+
 ### 2026-06-13 — Phase 7: a host heap, and the DIB surfaces appear
 Replaced the lifted heap and got the game to create its render surfaces. Details in
 [docs/PHASE7.md](docs/PHASE7.md).

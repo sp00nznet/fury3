@@ -217,8 +217,7 @@ static void imp_IsIconic(void) { IMPORT_STUB("IsIconic"); RET(0); STDRET(1); }
 static void imp_SetForegroundWindow(void) { IMPORT_STUB("SetForegroundWindow"); RET(0); STDRET(1); }
 /* USER32.dll!LoadIconA  (2 args) */
 static void imp_LoadIconA(void) { IMPORT_STUB("LoadIconA"); RET(1); STDRET(2); }
-/* USER32.dll!RegisterClassA  (1 args) */
-static void imp_RegisterClassA(void) { IMPORT_STUB("RegisterClassA"); RET(1); STDRET(1); }
+extern void imp_RegisterClassA(void);  /* USER32.dll!RegisterClassA - hand-written in shims_impl.c */
 /* USER32.dll!LoadCursorA  (2 args) */
 static void imp_LoadCursorA(void) { IMPORT_STUB("LoadCursorA"); RET(1); STDRET(2); }
 /* USER32.dll!LoadMenuA  (2 args) */
@@ -231,8 +230,7 @@ static void imp_GetWindowLongA(void) { IMPORT_STUB("GetWindowLongA"); RET(0); ST
 static void imp_GetSystemMetrics(void) { IMPORT_STUB("GetSystemMetrics"); RET(1); STDRET(1); }
 /* USER32.dll!PostQuitMessage  (1 args) */
 static void imp_PostQuitMessage(void) { IMPORT_STUB("PostQuitMessage"); RET(0); STDRET(1); }
-/* USER32.dll!InvalidateRect  (3 args) */
-static void imp_InvalidateRect(void) { IMPORT_STUB("InvalidateRect"); RET(0); STDRET(3); }
+extern void imp_InvalidateRect(void);  /* USER32.dll!InvalidateRect - hand-written in shims_impl.c */
 /* USER32.dll!DefWindowProcA  (4 args) */
 static void imp_DefWindowProcA(void) { IMPORT_STUB("DefWindowProcA"); RET(0); STDRET(4); }
 extern void imp_CreateWindowExA(void);  /* USER32.dll!CreateWindowExA - hand-written in shims_impl.c */

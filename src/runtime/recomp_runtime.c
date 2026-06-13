@@ -168,12 +168,35 @@ static uint32_t g_dibs[8]; static int g_ndibs = 0;  /* all DIB surfaces (multi-b
 static int g_dib_w = 320, g_dib_h = 200;
 static RGBQUAD g_pal[256];
 static int g_quit = 0;
+static uint32_t g_game_wndproc = 0;     /* the game's registered WndProc (sim VA) */
+
+/* Call a lifted function by VA from host code (push dummy ret + dispatch). */
+static void recomp_call_va(uint32_t va) {
+    recomp_func_t fn = recomp_lookup_manual(va);
+    if (!fn) fn = recomp_lookup(va);
+    if (!fn) fn = recomp_lookup_import(va);
+    if (fn) { PUSH32(g_esp, 0xDEAD0000u); fn(); }
+}
+/* Dispatch a window message to the game's WndProc (stdcall hwnd,msg,wParam,lParam).
+ * The game's WM_PAINT handler is what BitBlt's the DIB to the window. Save/restore
+ * the callee-saved regs + esp so re-entering lifted code here can't corrupt the
+ * game's state across its PeekMessage call. */
+static uint32_t call_game_wndproc(uint32_t msg, uint32_t wp, uint32_t lp) {
+    if (!g_game_wndproc) return 0;
+    uint32_t se=g_ebx, si=g_esi, di=g_edi, sp=g_esp;
+    PUSH32(g_esp, lp); PUSH32(g_esp, wp); PUSH32(g_esp, msg); PUSH32(g_esp, H_HWND);
+    recomp_call_va(g_game_wndproc);
+    g_ebx=se; g_esi=si; g_edi=di; g_esp=sp;
+    return g_eax;
+}
 
 static LRESULT CALLBACK fury3_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE || m == WM_DESTROY) { g_quit = 1; PostQuitMessage(0); return 0; }
     if (m == WM_KEYDOWN && w == VK_ESCAPE) { g_quit = 1; }
+    if (g_game_wndproc) { call_game_wndproc(m, (uint32_t)w, (uint32_t)l); return DefWindowProcA(h, m, w, l); }
     return DefWindowProcA(h, m, w, l);
 }
+void host_set_game_wndproc(uint32_t va) { g_game_wndproc = va; }
 
 uint32_t host_create_window(uint32_t title_va) {
     char title[128]; sim_read_str(title_va, title, sizeof(title));
@@ -241,6 +264,8 @@ void host_blit(void) {
                   (void*)(uintptr_t)ADDR(g_dib_buf), (BITMAPINFO*)&bi, DIB_RGB_COLORS, SRCCOPY);
     ReleaseDC(g_hwnd, dc);
 }
+
+void host_invalidate(void) { if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE); }
 
 /* Pump the window's messages, and present the game's DIB. Returns 1 to quit. */
 int host_pump(void) {
