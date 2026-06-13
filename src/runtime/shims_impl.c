@@ -314,6 +314,12 @@ void imp_GetMessageA(void) {   /* (lpMsg, hwnd, min, max) */
     STDRET(4);
 }
 
+/* ---- heap: replace the fragile lifted MSVC small-block heap ---- */
+void sub_00450B56(void) { RET(host_malloc(MEM32(g_esp + 4))); g_esp += 4; }            /* malloc */
+void sub_00450CB1(void) { host_free(MEM32(g_esp + 4)); RET(0); g_esp += 4; }           /* free */
+void sub_0045ADB9(void) { RET(host_calloc(MEM32(g_esp + 4), MEM32(g_esp + 8))); g_esp += 4; } /* calloc */
+void sub_0045E49F(void) { RET(host_realloc(MEM32(g_esp + 4), MEM32(g_esp + 8))); g_esp += 4; } /* realloc */
+
 /* ---- diagnostics ---- */
 void imp_MessageBoxA(void) {   /* (hWnd, lpText, lpCaption, uType) */
     uint32_t text = ARG(1), cap = ARG(2);
@@ -327,7 +333,11 @@ void imp_MessageBoxA(void) {   /* (hWnd, lpText, lpCaption, uType) */
 }
 
 /* ---- timing: must actually advance or the game's wait loops spin forever ---- */
-void imp_timeGetTime(void)    { RET(host_millis()); STDRET(0); }
+void imp_timeGetTime(void)    {
+    static uint32_t c = 0; uint32_t t = host_millis();
+    if ((c++ % 20000000u) == 0) fprintf(stderr, "[timeGetTime] call %u -> %u ms\n", c, t);
+    RET(t); STDRET(0);
+}
 void imp_timeBeginPeriod(void){ RET(0); STDRET(1); }
 void imp_timeEndPeriod(void)  { RET(0); STDRET(1); }
 

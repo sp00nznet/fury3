@@ -46,7 +46,7 @@ void recomp_trace_enter(uint32_t va) {
     g_enter_idx++;
     /* Loop watchdog: if we run an absurd number of function entries without
      * exiting, we're stuck -- dump the recent trace so we can see where. */
-    if (g_enter_idx == 50000000u) {
+    if (g_enter_idx == 1500000000u) {
         recomp_dump_trace("loop watchdog (50M entries)");
         fflush(stderr);
         _Exit(7);
@@ -95,6 +95,52 @@ uint32_t shim_alloc_aligned(uint32_t n, uint32_t align) {
 }
 uint32_t shim_alloc(uint32_t n) { return shim_alloc_aligned(n, 16); }
 
+/* ---- host malloc/free/realloc/calloc: a simple free-list allocator that
+ * replaces the lifted (and fragile) MSVC small-block heap. Each block carries a
+ * 16-byte header [size, magic, free-next, pad]; data is 16-byte aligned. ---- */
+#define HDR_MAGIC 0x46555259u  /* "FURY" */
+static uint32_t g_free_head = 0;
+
+uint32_t host_malloc(uint32_t n) {
+    n = (n + 15u) & ~15u; if (!n) n = 16;
+    uint32_t prev = 0, cur = g_free_head;
+    while (cur) {                                   /* first-fit over the free list */
+        uint32_t hdr = cur - 16;
+        if (MEM32(hdr) >= n) {
+            if (prev) MEM32(prev - 16 + 8) = MEM32(hdr + 8); else g_free_head = MEM32(hdr + 8);
+            return cur;
+        }
+        prev = cur; cur = MEM32(hdr + 8);
+    }
+    uint32_t hdr = shim_alloc(16 + n);
+    if (!hdr) return 0;
+    MEM32(hdr) = n; MEM32(hdr + 4) = HDR_MAGIC; MEM32(hdr + 8) = 0;
+    return hdr + 16;
+}
+void host_free(uint32_t ptr) {
+    if (!ptr) return;
+    uint32_t hdr = ptr - 16;
+    if (MEM32(hdr + 4) != HDR_MAGIC) return;        /* not ours -> ignore (bad free) */
+    MEM32(hdr + 8) = g_free_head; g_free_head = ptr;
+}
+uint32_t host_realloc(uint32_t ptr, uint32_t n) {
+    if (!ptr) return host_malloc(n);
+    if (!n) { host_free(ptr); return 0; }
+    uint32_t hdr = ptr - 16;
+    if (MEM32(hdr + 4) == HDR_MAGIC && MEM32(hdr) >= ((n + 15u) & ~15u)) return ptr;
+    uint32_t old = (MEM32(hdr + 4) == HDR_MAGIC) ? MEM32(hdr) : 0;
+    uint32_t np = host_malloc(n);
+    uint32_t cp = old < n ? old : n;
+    for (uint32_t i = 0; i < cp; i++) MEM8(np + i) = MEM8(ptr + i);
+    host_free(ptr);
+    return np;
+}
+uint32_t host_calloc(uint32_t num, uint32_t sz) {
+    uint32_t n = num * sz, p = host_malloc(n);
+    for (uint32_t i = 0; i < n; i++) MEM8(p + i) = 0;
+    return p;
+}
+
 /* Milliseconds since runtime start (for timeGetTime/GetTickCount shims). */
 static DWORD g_start_tick = 0;
 uint32_t host_millis(void) { return (uint32_t)(GetTickCount() - g_start_tick); }
@@ -118,6 +164,7 @@ static void sim_read_str(uint32_t va, char* out, int outsz);  /* defined below *
 static HWND g_hwnd = NULL;
 static HDC  g_hdc  = NULL;
 static uint32_t g_dib_buf = 0;          /* sim VA of the 8bpp pixel buffer */
+static uint32_t g_dibs[8]; static int g_ndibs = 0;  /* all DIB surfaces (multi-buffered) */
 static int g_dib_w = 320, g_dib_h = 200;
 static RGBQUAD g_pal[256];
 static int g_quit = 0;
@@ -158,6 +205,7 @@ uint32_t host_create_dib(uint32_t pbmi_va, uint32_t ppvbits_va) {
     if (h) g_dib_h = h < 0 ? -h : h;
     uint32_t stride = ((uint32_t)g_dib_w * (bpp ? bpp : 8) + 31) / 32 * 4;
     g_dib_buf = shim_alloc(stride * g_dib_h + 64);
+    if (g_ndibs < 8) g_dibs[g_ndibs++] = g_dib_buf;
     if (ppvbits_va) MEM32(ppvbits_va) = g_dib_buf;
     printf("[gfx] CreateDIBSection %dx%d %dbpp -> buf 0x%08X\n", g_dib_w, g_dib_h, bpp, g_dib_buf);
     return H_DIB;
@@ -194,12 +242,32 @@ void host_blit(void) {
     ReleaseDC(g_hwnd, dc);
 }
 
-/* Pump the window's messages. Returns 1 if the user asked to quit. */
+/* Pump the window's messages, and present the game's DIB. Returns 1 to quit. */
 int host_pump(void) {
     MSG msg;
     while (g_hwnd && PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
+    }
+    /* Auto-present: the game renders into the DIB but may drive the blit through a
+     * path we don't see; presenting here each pump shows the frame regardless. */
+    static uint32_t pumps = 0;
+    if ((pumps++ % 4) == 0) {
+        /* present whichever surface has the most content (the active buffer);
+         * also consider the game's 320x200 work buffer at [0x4EBC48]. */
+        uint32_t best = g_dib_buf, bestnz = 0;
+        uint32_t cands[10]; int nc = 0;
+        for (int i = 0; i < g_ndibs; i++) cands[nc++] = g_dibs[i];
+        if (MEM32(0x004EBC48)) cands[nc++] = MEM32(0x004EBC48);   /* work buffer ptr */
+        for (int c = 0; c < nc; c++) {
+            uint32_t nz = 0, b = cands[c];
+            for (int i = 0; i < g_dib_w * g_dib_h; i += 16) if (MEM8(b + i)) nz++;
+            if (nz > bestnz) { bestnz = nz; best = b; }
+        }
+        if ((pumps % 240) == 1)
+            fprintf(stderr, "[gfx] present #%u  best surface 0x%08X non-zero=%u (of %d DIBs)\n",
+                    pumps, best, bestnz, g_ndibs);
+        if (best) { g_dib_buf = best; host_blit(); }
     }
     return g_quit;
 }

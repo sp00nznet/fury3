@@ -51,6 +51,10 @@ uint32_t host_ini_write(uint32_t sect, uint32_t key, uint32_t val, uint32_t file
 uint32_t host_stat(uint32_t name_va, uint32_t buf_va);
 void     host_index_build(void);
 uint32_t host_filelength(uint32_t name_va);
+uint32_t host_malloc(uint32_t n);
+void     host_free(uint32_t ptr);
+uint32_t host_realloc(uint32_t ptr, uint32_t n);
+uint32_t host_calloc(uint32_t num, uint32_t sz);
 
 /* Display (recomp_runtime.c). */
 uint32_t host_create_window(uint32_t title_va);

@@ -45,6 +45,10 @@ HOST_SHIM = {
     0x0045249E,  # _fprintf
     0x0045337F,  # _fflush
     0x0045C1D1,  # _stat
+    0x00450B56,  # malloc
+    0x00450CB1,  # free
+    0x0045ADB9,  # calloc
+    0x0045E49F,  # realloc
     0x0042A400,  # game get-file-length (bypass broken POD lookup)
 }
 FPU_CMP = {'EQ':'==','NE':'!=','B':'<','BE':'<=','A':'>','AE':'>=',

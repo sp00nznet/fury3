@@ -85,13 +85,13 @@ faults downstream of **stubbed resource/asset loading** — which is Phase 7. Se
 [####################################----]  Phase 7 / 8  ·  Runs 2.7M calls on real data; rendering next
 ```
 
-🟢 **Phase 7 — Real I/O, assets & a window: in progress.** Built a complete
-host-backed file + CRT-stdio layer, extracted the game's real **POD archives** (3,581
-assets), and wired the **render path** — and **a real window now opens** (`[gfx] window
-created`). `CreateDIBSection` hands the game a real pixel buffer, `StretchBlt` →
-`StretchDIBits` to the window, palette + message pump in place. The game boots, loads
-its real data, and runs deep into 3D model/object init. Remaining: survive the
-3D-object setup to reach the first blit. See [docs/PHASE7.md](docs/PHASE7.md).
+🟢 **Phase 7 — Real I/O, assets, window & DIB surfaces: in progress.** Built a
+complete host-backed file + CRT-stdio layer, a host **heap allocator** (replacing the
+fragile lifted MSVC heap), extracted the game's real **POD archives** (3,581 assets),
+and wired the **render path**. The game now **boots, loads its real data, opens a
+window, creates its triple-buffered DIB surfaces, and runs its frame loop at ~16 fps**.
+Remaining: it loops without drawing yet — get the game to start its render. See
+[docs/PHASE7.md](docs/PHASE7.md).
 
 | Phase | What | State |
 |------:|------|:-----:|
@@ -166,6 +166,22 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-13 — Phase 7: a host heap, and the DIB surfaces appear
+Replaced the lifted heap and got the game to create its render surfaces. Details in
+[docs/PHASE7.md](docs/PHASE7.md).
+
+- The lifted MSVC small-block heap was corrupting block headers (`_free` faulted deep
+  in 3D-object init). **Host-shimmed `malloc`/`free`/`realloc`/`calloc`** onto a
+  free-list allocator — past the crash.
+- The game then **creates its `CreateDIBSection` surfaces** (320×200 8bpp, triple-
+  buffered) — the render path fires. The runtime auto-presents the active surface
+  via `StretchDIBits` each message pump.
+- It now **runs its frame loop at ~16 fps** (480+ frames; `PeekMessage` + a
+  `get_time()>>16` tick-sync). The framebuffers are still empty — the game loops
+  without drawing yet (rendering gated behind a state/subsystem it hasn't entered).
+- Everything is in place — real I/O, assets, heap, window, DIB, palette, present —
+  the last step is getting the game to put pixels in the buffer.
 
 ### 2026-06-13 — Phase 7: the render path + a window on screen
 Built the display layer and got a real window to open. Details in

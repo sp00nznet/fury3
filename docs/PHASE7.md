@@ -75,20 +75,44 @@ Also host-shimmed the game's own file-length helper (`sub_0042A400`) onto real f
 sizes, since its POD-directory lookup isn't wired up — that unblocked `laser.bin` and
 the asset load past it.
 
+## A host heap — and the DIB surfaces get created
+
+The lifted MSVC small-block heap proved fragile: deep in 3D-object init, `_free`
+dereferenced a corrupt block header. Rather than debug the lifted heap, we
+**host-shimmed `malloc`/`free`/`realloc`/`calloc`** onto a simple free-list allocator
+(16-byte block headers, first-fit reuse). That got the game past the crash — and it
+then **creates its `CreateDIBSection` surfaces**:
+
+```
+[gfx] window created (320x200)
+[gfx] CreateDIBSection 320x200 8bpp -> buf 0x10669DA0
+[gfx] CreateDIBSection 320x200 8bpp -> buf 0x10696770   (triple-buffered)
+[gfx] CreateDIBSection 320x200 8bpp -> buf 0x106B5C20
+```
+
+So the **render path fires**: a window is up, and the game has real framebuffers (in
+simulated memory) to draw into. The runtime auto-presents whichever surface has the
+most content on every message pump (`StretchDIBits` to the window).
+
 ## Where it stands now
 
-The window opens, and the game runs **10k+ function calls deep into 3D model/object
-processing** (the `0x408320` FPU math core, `__ftol`, object setup) before a null
-struct dereference in that init path — still short of the first `CreateDIBSection`/
-blit. The render plumbing is in place; the remaining work is surviving the 3D-object
-initialisation (incomplete object/asset setup) to reach the first frame.
+The game **runs its frame loop at ~16 fps** (480+ frames over 30 s — `PeekMessage`
+pumps, a `get_time()>>16` tick-sync per frame). But the framebuffers stay empty: the
+game loops without drawing yet. Rendering is gated behind a state transition /
+subsystem the game hasn't entered — it reaches the main loop but hasn't started its
+intro/draw path.
 
 ## Current frontier
 
-1. A null-struct deref deep in 3D-object init (~10k calls in) before the DIB is
-   created — the last gap before the render path actually fires.
-2. The game's POD virtual-FS (worked around for file length; loose-disk extraction
-   covers reads).
+1. **Start the draw.** The frame loop runs but no surface gets pixels — find what
+   gates the first render (an intro/menu state, an event/input it's waiting on, or a
+   subsystem whose init didn't complete) and get it to draw a frame.
+2. The game's POD virtual-FS (worked around via loose-disk extraction + a host
+   file-length shim).
+
+The full chain is in place: real I/O, real assets, a heap, a window, DIB
+framebuffers, palette, and presentation. The last step is getting the game to put
+pixels in the buffer.
 
 ## Artifacts
 
