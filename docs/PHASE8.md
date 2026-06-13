@@ -120,17 +120,34 @@ clears. Between this and the earlier PeekMessage delivery, **both of the game's 
 styles work**. (A periodic Enter is injected after New Game to advance "press a key"
 screens with no real keyboard focus.)
 
-## Current frontier — front-end → flight transition
+## The "2-colour screen" is the title — loaded correctly, then colour-collapsed
 
-New Game now fully preloads the mission (models, HUD, music) and returns to the front-end
-state machine (`sub_0044FD80`), which keeps rendering the 2-colour front-end. It does
-**not** load the level geometry (`atmos.raw`/`.tex`/…) or switch to the flight state. The
-next step is to find what drives "mission preloaded" → "start flying": the front-end's
-screen-state variable and the path (`sub_00426890` → `sub_00401690`/`sub_00426690` …) that
-should load the `.LVL` components and enter the 3D render, then make it fire. Two related
-items: the game is **multi-threaded** (it `CreateThread`s an **audio mixer** worker
-`sub_00409B90` → `sub_0044A000` → `waveOutWrite`, which we stub and don't run — needs
-thread-local registers to run a second lifted thread); and `waveOut` audio output itself.
+The persistent 2-colour image is **the Fury³ title screen** (`ART/TITLE.RAW`: "Microsoft
+FURY³" over an explosion burst, planets, copyright). Confirmed by pixel-correlation: the
+displayed buffer is a *perfect per-pixel remap* of TITLE.RAW (0 conflicts over its 166
+indices). And `fread` delivers TITLE.RAW correctly — instrumenting the host `fread` shim
+showed **166 distinct colours** read into the surface. So the front-end is *working*: it
+reaches the title, loads the right art, and displays it.
+
+The bug is a **colour remap applied after the load**: every title index maps to just two
+output indices on a clean threshold — `index < 32 → 10`, `index ≥ 32 → 0` (black + grey).
+That's not a gradient (so not the light table `VGA.LTE`, which doesn't collapse it) — it
+looks like a palette-match/shade step matched against a mostly-black palette, or a remap
+table built/applied wrong, run somewhere between the title load (`sub_0044FBF0` →
+`sub_00420F60` fread) and the snapshot copy. The blit itself (`sub_0040BCC0`) is a straight
+`rep movsd`, so the work buffer is already collapsed before it.
+
+## Current frontier
+
+1. **Find the title colour-remap** — what writes the `{0,10}` (threshold-at-32) values
+   over the freshly-loaded 166-colour TITLE.RAW. That's the concrete next bug, and likely
+   the same mechanism gating other screens (so fixing it may light up the whole front-end).
+2. **Front-end → flight** — New Game preloads the mission (models/HUD/music) but returns to
+   the front-end without loading the level geometry (`atmos.raw`/`.tex`) or entering the 3D
+   render; trace `sub_00426890` → `sub_00401690`/`sub_00426690` to find the launch path.
+3. **Threads + audio** — the game `CreateThread`s an **audio-mixer** worker
+   (`sub_00409B90` → `sub_0044A000` → `waveOutWrite`) we stub; running a second lifted
+   thread needs thread-local registers. Then `waveOut` output.
 
 ## Artifacts
 
