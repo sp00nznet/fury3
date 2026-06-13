@@ -41,6 +41,7 @@ HOST_SHIM = {
     0x004525BA,  # _fseek
     0x004529F0,  # _ftell
     0x0045235E,  # _filbuf (buffered getc)
+    0x0045223E,  # fscanf -> host scanf (lifted scanf core bypasses our _filbuf)
     0x00452259,  # _fgets
     0x0045249E,  # _fprintf
     0x0045337F,  # _fflush
@@ -155,6 +156,81 @@ def write_chunk(out, idx, funcs):
         for code,_,_ in funcs: f.write(code+'\n\n')
 
 
+_COND_J = {'je','jne','jz','jnz','ja','jae','jb','jbe','jg','jge','jl','jle','js','jns',
+           'jo','jno','jp','jnp','jcxz','jecxz','loop','loope','loopne'}
+
+def _recover_missing_funcs(code_data, cs, ce, ida_fns):
+    """Find functions IDA missed because they're reached only via jmp-thunk
+    chains / tail calls. Returns a list of (start, end) not already covered.
+
+    Strategy: (1) scan every known function body for direct jmp/call immediates
+    that land outside all known functions -- those are missed entries; (2) decode
+    each such seed by recursive descent (following its intra jumps and harvesting
+    its own external tail-call/thunk targets) to a fixpoint, computing exact
+    [start,end) bounds. code_data is indexed by (va - cs)."""
+    import bisect
+    md = Cs(CS_ARCH_X86, CS_MODE_32); md.detail = True
+    fns = sorted(ida_fns)
+    starts = [a for a,_ in fns]; entries = {a for a,_ in fns}
+    def covered(a):
+        i = bisect.bisect_right(starts, a) - 1
+        return i >= 0 and fns[i][0] <= a < fns[i][1]
+    def imm_of(ins):
+        ops = ins.operands
+        if ops and ops[0].type == X86_OP_IMM:
+            return ops[0].imm & 0xFFFFFFFF
+        return None
+    def slice_at(va, n=2048):
+        o = va - cs
+        return code_data[o:o+n] if 0 <= o < len(code_data) else b''
+
+    # Pass 1: seed set = uncovered direct jmp/call targets from known bodies.
+    seeds = set()
+    for ea, end in fns:
+        for ins in md.disasm(slice_at(ea, end-ea), ea):
+            if ins.mnemonic in ('jmp','call'):
+                t = imm_of(ins)
+                if t is not None and cs <= t < ce and t not in entries and not covered(t):
+                    seeds.add(t)
+
+    # Pass 2: recursively recover each seed (+ targets it reaches) to a fixpoint.
+    recovered = {}
+    work = list(seeds)
+    while work:
+        s = work.pop()
+        if s in recovered or covered(s):
+            continue
+        visited = set(); blocks = [s]; maxend = s
+        while blocks:
+            va = blocks.pop()
+            if va in visited:
+                continue
+            for ins in md.disasm(slice_at(va), va):
+                if ins.address in visited:
+                    break
+                visited.add(ins.address); maxend = max(maxend, ins.address + ins.size)
+                m = ins.mnemonic; t = imm_of(ins)
+                if m == 'call':
+                    if t is not None and cs <= t < ce and t not in entries and not covered(t):
+                        work.append(t)
+                    continue
+                if m == 'jmp':
+                    if t is not None:
+                        if s <= t < s + 0x4000 and not covered(t):
+                            blocks.append(t)                 # intra-function jump
+                        elif cs <= t < ce and t not in entries and not covered(t):
+                            work.append(t)                    # tail call / thunk target
+                    break
+                if m in _COND_J:
+                    if t is not None and s <= t < s + 0x4000 and not covered(t):
+                        blocks.append(t)
+                    continue
+                if m in ('ret','retn','retf','iret','int3'):
+                    break
+        recovered[s] = maxend
+    return sorted(recovered.items())
+
+
 def main():
     exe = sys.argv[1] if len(sys.argv)>1 else os.path.join(_here,'analysis','FURY3.EXE')
     out = sys.argv[2] if len(sys.argv)>2 else os.path.join(_here,'src','recomp','gen')
@@ -174,6 +250,19 @@ def main():
     fns=[(f['ea'], f['end']) for f in cat['functions'] if cs <= f['ea'] < ce]
     fns.sort()
     print(f'[*] seeded {len(fns)} functions from IDA catalog (with exact bounds)')
+
+    # IDA's analysis misses functions reached *only* via jmp-thunk chains / tail
+    # calls (no direct CALL, no standard prologue) -- e.g. a thunk `jmp X` whose
+    # target X starts with `cmp`. At runtime these surface as `ITAIL: unresolved
+    # VA ...` and stall the game. Recover them here: scan every IDA function body
+    # for direct jmp/call targets that land outside all known functions, then
+    # recursively decode each such target (following its own tail calls/thunks)
+    # to a fixpoint, computing exact [start,end) bounds. Union the result in.
+    missing=_recover_missing_funcs(code_data, cs, ce, fns)
+    if missing:
+        fns.extend(missing); fns.sort()
+        print(f'[*] recovered {len(missing)} functions IDA missed (thunk/tail-call targets): '
+              + ', '.join(f'0x{a:08X}' for a,_ in missing[:8]) + (' ...' if len(missing)>8 else ''))
 
     md=Cs(CS_ARCH_X86, CS_MODE_32); md.detail=True
     lifter=Lifter(iat_map=iat)

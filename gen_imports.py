@@ -70,7 +70,9 @@ MANUAL = {
  'GetPrivateProfileStringA','GetPrivateProfileIntA','WritePrivateProfileStringA',
  # display / render path
  'CreateWindowExA','GetDC','ReleaseDC','CreateDIBSection','SetDIBColorTable',
- 'StretchBlt','BitBlt','PeekMessageA','GetMessageA','RegisterClassA','InvalidateRect',
+ 'StretchBlt','BitBlt','PeekMessageA','GetMessageA','RegisterClassA','InvalidateRect','CreatePalette',
+ # front-end input: accelerator keys (F2=New Game etc.) -> WM_COMMAND; modal info dialogs
+ 'TranslateAcceleratorA','LoadAcceleratorsA','DialogBoxParamA',
 }
 
 # Shims that should return a non-zero "success/handle" default so early init code
@@ -81,7 +83,7 @@ NONZERO_DEFAULT = {
  'GetCurrentProcess','GetStdHandle','BeginPaint','GetVersion','SelectPalette','LoadResource','LockResource',
  'FindResourceA','GetSystemMetrics','GetDesktopWindow',
  # report success so non-fatal startup steps don't abort
- 'WritePrivateProfileStringA','LoadAcceleratorsA','LoadMenuA','SetTimer','LoadBitmapA',
+ 'WritePrivateProfileStringA','LoadMenuA','SetTimer','LoadBitmapA',
  'CreateCompatibleBitmap','GetDC','RealizePalette','SetDIBColorTable','CreateThread',
  'SetThreadPriority','SetTimer','GetCurrentProcess',
 }

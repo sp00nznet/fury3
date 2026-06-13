@@ -47,8 +47,8 @@ void recomp_trace_enter(uint32_t va) {
     g_enter_idx++;
     /* Loop watchdog: if we run an absurd number of function entries without
      * exiting, we're stuck -- dump the recent trace so we can see where. */
-    if (g_enter_idx == 1500000000u) {
-        recomp_dump_trace("loop watchdog (50M entries)");
+    if (g_enter_idx == 4000000000u) {
+        recomp_dump_trace("loop watchdog (4B entries)");
         fflush(stderr);
         _Exit(7);
     }
@@ -57,7 +57,7 @@ void recomp_trace_enter(uint32_t va) {
 void recomp_dump_trace(const char* why) {
 #ifdef RECOMP_TRACE
     fprintf(stderr, "\n=== function-entry trace (last 48 before: %s) ===\n", why);
-    uint32_t n = g_enter_idx < 48 ? g_enter_idx : 48;
+    uint32_t n = g_enter_idx < 500 ? g_enter_idx : 500;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t idx = (g_enter_idx - n + i) % RECOMP_ENTER_SIZE;
         fprintf(stderr, "  #%-3u 0x%08X\n", g_enter_idx - n + i, g_enter_trace[idx]);
@@ -200,12 +200,37 @@ static uint32_t call_game_wndproc(uint32_t msg, uint32_t wp, uint32_t lp) {
 static LRESULT CALLBACK fury3_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE || m == WM_DESTROY) { g_quit = 1; PostQuitMessage(0); return 0; }
     if (m == WM_KEYDOWN && w == VK_ESCAPE) { g_quit = 1; }
+    if (m == WM_KEYDOWN || m == WM_CHAR || m == WM_KEYUP)
+        fprintf(stderr, "[wndproc] msg=0x%X wParam=0x%X -> game proc 0x%X\n", m, (uint32_t)w, g_game_wndproc);
     /* Bridge into the game's lifted WndProc (its WM_PAINT blits the DIB, its key
      * handlers set the input flag). Full CPU+FPU state is saved/restored. */
     if (g_game_wndproc) { call_game_wndproc(m, (uint32_t)w, (uint32_t)l); }
     return DefWindowProcA(h, m, w, l);
 }
 void host_set_game_wndproc(uint32_t va) { g_game_wndproc = va; }
+
+/* Translate an accelerator key into a WM_COMMAND sent to the game's WndProc.
+ * The game's front-end keys (F2 = New Game -> command 32784, etc.) are an
+ * ACCELERATOR table, not WndProc keystrokes: its message loop calls
+ * TranslateAcceleratorA, which converts the keydown into WM_COMMAND. accelVA
+ * points at the loaded RT_ACCELERATOR table (8-byte ACCEL entries:
+ * WORD fFlags, WORD key, WORD id, WORD pad; fFlags bit0=FVIRTKEY, bit7=last). */
+int host_translate_accel(uint32_t accelVA, uint32_t lpMsg) {
+    if (!g_game_wndproc || !accelVA || !lpMsg) return 0;
+    uint32_t msg = MEM32(lpMsg + 4), vk = MEM32(lpMsg + 8);
+    if (msg != WM_KEYDOWN && msg != WM_SYSKEYDOWN) return 0;
+    for (int i = 0; i < 64; i++) {
+        uint32_t e = accelVA + i * 8;
+        uint16_t fFlags = MEM16(e + 0), key = MEM16(e + 2), id = MEM16(e + 4);
+        if ((fFlags & 0x01) && key == (uint16_t)vk) {
+            call_game_wndproc(WM_COMMAND, (uint32_t)id | (1u << 16) /*accelerator*/, 0);
+            fprintf(stderr, "[accel] vk=0x%X -> WM_COMMAND id=%u\n", vk, id);
+            return 1;
+        }
+        if (fFlags & 0x80) break;     /* last entry */
+    }
+    return 0;
+}
 
 uint32_t host_create_window(uint32_t title_va) {
     char title[128]; sim_read_str(title_va, title, sizeof(title));
@@ -243,14 +268,71 @@ uint32_t host_create_dib(uint32_t pbmi_va, uint32_t ppvbits_va) {
     return H_DIB;
 }
 
-void host_set_dib_colors(uint32_t start, uint32_t n, uint32_t prgb_va) {
-    for (uint32_t i = 0; i < n && start + i < 256; i++) {
-        uint32_t e = prgb_va + i * 4;            /* RGBQUAD: B,G,R,reserved */
-        g_pal[start + i].rgbBlue  = MEM8(e + 0);
-        g_pal[start + i].rgbGreen = MEM8(e + 1);
-        g_pal[start + i].rgbRed   = MEM8(e + 2);
-        g_pal[start + i].rgbReserved = 0;
+/* Load an Adobe Color Table (256 RGB triplets) into the palette as a fallback,
+ * so a rendered frame is visible even while the game's own palette is mid-fade. */
+void host_load_act(const char* path) {
+    FILE* f = fopen(path, "rb"); if (!f) return;
+    uint8_t rgb[768];
+    if (fread(rgb, 1, 768, f) == 768)
+        for (int i = 0; i < 256; i++) {
+            g_pal[i].rgbRed = rgb[i*3]; g_pal[i].rgbGreen = rgb[i*3+1];
+            g_pal[i].rgbBlue = rgb[i*3+2]; g_pal[i].rgbReserved = 0;
+        }
+    fclose(f);
+}
+static int pal_nonblack(void) {
+    for (int i = 0; i < 256; i++) if (g_pal[i].rgbRed | g_pal[i].rgbGreen | g_pal[i].rgbBlue) return 1;
+    return 0;
+}
+
+/* Capture the palette from a LOGPALETTE (CreatePalette): WORD ver, WORD count,
+ * then PALETTEENTRY[] {R,G,B,flags}. This is the path Fury3 uses for its colours. */
+void host_set_logpalette(uint32_t logpal) {
+    if (!logpal) return;
+    uint32_t n = MEM16(logpal + 2); if (n > 256) n = 256;
+    RGBQUAD tmp[256]; uint32_t any = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t e = logpal + 4 + i * 4;
+        tmp[i].rgbRed = MEM8(e+0); tmp[i].rgbGreen = MEM8(e+1);
+        tmp[i].rgbBlue = MEM8(e+2); tmp[i].rgbReserved = 0;
+        any |= tmp[i].rgbRed | tmp[i].rgbGreen | tmp[i].rgbBlue;
     }
+    if (!any) return;                /* don't clobber a good palette with a black fade frame */
+    for (uint32_t i = 0; i < n; i++) g_pal[i] = tmp[i];
+}
+
+void host_set_dib_colors(uint32_t start, uint32_t n, uint32_t prgb_va) {
+    if (start + n > 256) n = 256 - start;
+    RGBQUAD tmp[256]; uint32_t any = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t e = prgb_va + i * 4;            /* RGBQUAD: B,G,R,reserved */
+        tmp[i].rgbBlue = MEM8(e+0); tmp[i].rgbGreen = MEM8(e+1);
+        tmp[i].rgbRed = MEM8(e+2); tmp[i].rgbReserved = 0;
+        any |= tmp[i].rgbRed | tmp[i].rgbGreen | tmp[i].rgbBlue;
+    }
+    if (!any) return;
+    for (uint32_t i = 0; i < n; i++) g_pal[start + i] = tmp[i];
+}
+
+/* Dump the current 8-bit DIB (through the palette) to a 24-bit BMP, for inspection. */
+void host_dump_bmp(const char* path, uint32_t buf) {
+    if (!buf) return;
+    int w = g_dib_w, h = g_dib_h, row = w * 3;
+    uint32_t pix = (uint32_t)row * h, total = 54 + pix;
+    FILE* f = fopen(path, "wb"); if (!f) return;
+    uint8_t hdr[54] = {0};
+    hdr[0]='B'; hdr[1]='M';
+    *(uint32_t*)(hdr+2)=total; *(uint32_t*)(hdr+10)=54;
+    *(uint32_t*)(hdr+14)=40; *(int32_t*)(hdr+18)=w; *(int32_t*)(hdr+22)=h;
+    *(uint16_t*)(hdr+26)=1; *(uint16_t*)(hdr+28)=24; *(uint32_t*)(hdr+34)=pix;
+    fwrite(hdr,1,54,f);
+    for (int y = h - 1; y >= 0; y--)               /* BMP is bottom-up */
+        for (int x = 0; x < w; x++) {
+            uint8_t idx = MEM8(buf + (uint32_t)y * w + x);
+            fputc(g_pal[idx].rgbBlue, f); fputc(g_pal[idx].rgbGreen, f); fputc(g_pal[idx].rgbRed, f);
+        }
+    fclose(f);
+    fprintf(stderr, "[gfx] dumped %s (%dx%d)\n", path, w, h);
 }
 
 /* Blit the 8-bit DIB to the window, scaled to the client area. */
@@ -277,34 +359,82 @@ void host_blit(void) {
 void host_invalidate(void) { if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE); }
 
 /* Pump the window's messages, and present the game's DIB. Returns 1 to quit. */
-int host_pump(void) {
-    MSG msg;
-    while (g_hwnd && PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
-        TranslateMessage(&msg);
-        DispatchMessageA(&msg);
+/* Window upkeep + presentation, with NO input-message consumption: the game
+ * reads keys from its own PeekMessage loop, so we must leave WM_KEY/WM_CHAR/
+ * mouse messages in the queue for the game and only handle the rest ourselves. */
+static int is_input_msg(UINT m) {
+    return (m >= WM_KEYFIRST && m <= WM_KEYLAST) ||      /* 0x100..0x109 */
+           (m >= WM_MOUSEFIRST && m <= WM_MOUSELAST);     /* 0x200..0x20A */
+}
+
+void host_present_tick(void) {
+    /* No real keyboard focus in headless testing: synthesize F2 (New Game, per
+     * the Quick-Help dialog) / Enter periodically. Posted to the real queue so
+     * host_peek_game_msg() hands them to the game's own input loop. */
+    static int f2_sent = 0;
+    if (g_hwnd && !f2_sent && host_millis() > 3000) {
+        f2_sent = 1;
+        WPARAM vk = VK_F2;                       /* New Game -- fired once */
+        LPARAM sc = (LPARAM)(MapVirtualKeyA((UINT)vk, 0) << 16);
+        PostMessageA(g_hwnd, WM_KEYDOWN, vk, sc | 1);
+        PostMessageA(g_hwnd, WM_KEYUP,   vk, sc | 0xC0000001);
+        fprintf(stderr, "[input] injected F2 (New Game)\n");
     }
-    /* Auto-present: the game renders into the DIB but may drive the blit through a
-     * path we don't see; presenting here each pump shows the frame regardless. */
+    /* Present whichever surface has the most content (the active buffer); also
+     * consider the game's 320x200 work buffer at [0x4EBC48]. */
     static uint32_t pumps = 0;
-    if ((pumps++ % 4) == 0) {
-        /* present whichever surface has the most content (the active buffer);
-         * also consider the game's 320x200 work buffer at [0x4EBC48]. */
-        uint32_t best = g_dib_buf, bestnz = 0;
-        uint32_t cands[10]; int nc = 0;
-        for (int i = 0; i < g_ndibs; i++) cands[nc++] = g_dibs[i];
-        if (MEM32(0x004EBC48)) cands[nc++] = MEM32(0x004EBC48);   /* work buffer ptr */
-        for (int c = 0; c < nc; c++) {
-            uint32_t nz = 0, b = cands[c];
-            for (int i = 0; i < g_dib_w * g_dib_h; i += 16) if (MEM8(b + i)) nz++;
-            if (nz > bestnz) { bestnz = nz; best = b; }
-        }
-        if ((pumps % 240) == 1)
-            fprintf(stderr, "[gfx] present #%u  best surface 0x%08X non-zero=%u (of %d DIBs)\n",
-                    pumps, best, bestnz, g_ndibs);
-        if (best) { g_dib_buf = best; host_blit(); }
+    if ((pumps++ % 4) != 0) return;
+    uint32_t best = g_dib_buf, bestnz = 0;
+    uint32_t cands[10]; int nc = 0;
+    for (int i = 0; i < g_ndibs; i++) cands[nc++] = g_dibs[i];
+    if (MEM32(0x004EBC48)) cands[nc++] = MEM32(0x004EBC48);
+    for (int c = 0; c < nc; c++) {
+        uint32_t nz = 0, b = cands[c];
+        for (int i = 0; i < g_dib_w * g_dib_h; i += 16) if (MEM8(b + i)) nz++;
+        if (nz > bestnz) { bestnz = nz; best = b; }
     }
+    if (best) { g_dib_buf = best; host_blit(); }
+}
+
+/* Dispatch all non-input window messages (paint/close/move/timer) to the real
+ * WndProc so the window stays live, leaving input messages queued for the game. */
+static void host_drain_noninput(void) {
+    MSG m;
+    while (g_hwnd && PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE)) {
+        if (is_input_msg(m.message)) break;
+        if (!PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) break;
+        TranslateMessage(&m);
+        DispatchMessageA(&m);
+    }
+}
+
+/* Deliver the next queued INPUT message to the game's MSG struct (sim memory),
+ * remapping the host HWND to the game's fake handle. Returns 1 if delivered. */
+int host_peek_game_msg(uint32_t lpMsg, int remove) {
+    host_drain_noninput();
+    MSG m;
+    if (!g_hwnd || !PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE)) return 0;
+    if (!is_input_msg(m.message)) return 0;          /* (drained above; be safe) */
+    if (remove) { PeekMessageA(&m, NULL, 0, 0, PM_REMOVE); TranslateMessage(&m); }
+    if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) g_quit = 1;
+    if (lpMsg) {
+        MEM32(lpMsg + 0)  = (m.hwnd == g_hwnd) ? 0x10001u : 0u;  /* game's window handle */
+        MEM32(lpMsg + 4)  = m.message;
+        MEM32(lpMsg + 8)  = (uint32_t)m.wParam;
+        MEM32(lpMsg + 12) = (uint32_t)m.lParam;
+        MEM32(lpMsg + 16) = m.time;
+        MEM32(lpMsg + 20) = (uint32_t)m.pt.x;
+        MEM32(lpMsg + 24) = (uint32_t)m.pt.y;
+    }
+    return 1;
+}
+
+int host_pump(void) {
+    host_present_tick();
+    host_drain_noninput();
     return g_quit;
 }
+int host_should_quit(void) { return g_quit; }
 
 /* ============================================================
  * Host file + INI I/O (backed by the real game directory).
@@ -712,6 +842,7 @@ int main(int argc, char** argv) {
     }
     g_start_tick = GetTickCount();
     host_index_build();
+    host_load_act(FURY3_GAME_ROOT "/ART/VGA.ACT");   /* fallback palette so frames are visible during fade-in */
     AddVectoredExceptionHandler(1, veh);
     if (!setup(argv[1])) return 1;
     printf("[*] runtime initialized.\n");

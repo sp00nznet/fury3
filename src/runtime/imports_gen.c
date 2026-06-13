@@ -13,8 +13,7 @@ extern void imp_StretchBlt(void);  /* GDI32.dll!StretchBlt - hand-written in shi
 static void imp_SetStretchBltMode(void) { IMPORT_STUB("SetStretchBltMode"); RET(0); STDRET(2); }
 extern void imp_BitBlt(void);  /* GDI32.dll!BitBlt - hand-written in shims_impl.c */
 extern void imp_SetDIBColorTable(void);  /* GDI32.dll!SetDIBColorTable - hand-written in shims_impl.c */
-/* GDI32.dll!CreatePalette  (1 args) */
-static void imp_CreatePalette(void) { IMPORT_STUB("CreatePalette"); RET(1); STDRET(1); }
+extern void imp_CreatePalette(void);  /* GDI32.dll!CreatePalette - hand-written in shims_impl.c */
 /* GDI32.dll!GetSystemPaletteEntries  (4 args) */
 static void imp_GetSystemPaletteEntries(void) { IMPORT_STUB("GetSystemPaletteEntries"); RET(0); STDRET(4); }
 extern void imp_CreateDIBSection(void);  /* GDI32.dll!CreateDIBSection - hand-written in shims_impl.c */
@@ -175,8 +174,7 @@ static void imp_MoveWindow(void) { IMPORT_STUB("MoveWindow"); RET(0); STDRET(6);
 /* USER32.dll!IsDialogMessageA  (2 args) */
 static void imp_IsDialogMessageA(void) { IMPORT_STUB("IsDialogMessageA"); RET(0); STDRET(2); }
 extern void imp_PeekMessageA(void);  /* USER32.dll!PeekMessageA - hand-written in shims_impl.c */
-/* USER32.dll!TranslateAcceleratorA  (3 args) */
-static void imp_TranslateAcceleratorA(void) { IMPORT_STUB("TranslateAcceleratorA"); RET(0); STDRET(3); }
+extern void imp_TranslateAcceleratorA(void);  /* USER32.dll!TranslateAcceleratorA - hand-written in shims_impl.c */
 /* USER32.dll!TranslateMessage  (1 args) */
 static void imp_TranslateMessage(void) { IMPORT_STUB("TranslateMessage"); RET(0); STDRET(1); }
 /* USER32.dll!DispatchMessageA  (1 args) */
@@ -187,8 +185,7 @@ static void imp_EnableWindow(void) { IMPORT_STUB("EnableWindow"); RET(0); STDRET
 static void imp_GetDlgItem(void) { IMPORT_STUB("GetDlgItem"); RET(0); STDRET(2); }
 /* USER32.dll!SetDlgItemTextA  (3 args) */
 static void imp_SetDlgItemTextA(void) { IMPORT_STUB("SetDlgItemTextA"); RET(0); STDRET(3); }
-/* USER32.dll!DialogBoxParamA  (5 args) */
-static void imp_DialogBoxParamA(void) { IMPORT_STUB("DialogBoxParamA"); RET(0); STDRET(5); }
+extern void imp_DialogBoxParamA(void);  /* USER32.dll!DialogBoxParamA - hand-written in shims_impl.c */
 /* USER32.dll!CheckDlgButton  (3 args) */
 static void imp_CheckDlgButton(void) { IMPORT_STUB("CheckDlgButton"); RET(0); STDRET(3); }
 /* USER32.dll!IsDlgButtonChecked  (2 args) */
@@ -222,8 +219,7 @@ extern void imp_RegisterClassA(void);  /* USER32.dll!RegisterClassA - hand-writt
 static void imp_LoadCursorA(void) { IMPORT_STUB("LoadCursorA"); RET(1); STDRET(2); }
 /* USER32.dll!LoadMenuA  (2 args) */
 static void imp_LoadMenuA(void) { IMPORT_STUB("LoadMenuA"); RET(1); STDRET(2); }
-/* USER32.dll!LoadAcceleratorsA  (2 args) */
-static void imp_LoadAcceleratorsA(void) { IMPORT_STUB("LoadAcceleratorsA"); RET(1); STDRET(2); }
+extern void imp_LoadAcceleratorsA(void);  /* USER32.dll!LoadAcceleratorsA - hand-written in shims_impl.c */
 /* USER32.dll!GetWindowLongA  (2 args) */
 static void imp_GetWindowLongA(void) { IMPORT_STUB("GetWindowLongA"); RET(0); STDRET(2); }
 /* USER32.dll!GetSystemMetrics  (1 args) */

@@ -62,6 +62,11 @@ uint32_t host_create_dib(uint32_t pbmi_va, uint32_t ppvbits_va);
 void     host_set_dib_colors(uint32_t start, uint32_t n, uint32_t prgb_va);
 void     host_blit(void);
 int      host_pump(void);
+int      host_should_quit(void);
+void     host_present_tick(void);
+int      host_peek_game_msg(uint32_t lpMsg, int remove);
+int      host_translate_accel(uint32_t accelVA, uint32_t lpMsg);
+void     host_set_logpalette(uint32_t logpal);
 void     host_set_game_wndproc(uint32_t va);
 void     host_invalidate(void);
 

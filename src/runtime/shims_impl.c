@@ -13,6 +13,7 @@
 #include "recomp_types.h"
 #include "imports.h"
 #include <string.h>
+#include <stdlib.h>
 
 /* ---- versions / locale ---- */
 void imp_GetVersion(void)      { RET(0x00000004u); STDRET(0); }   /* Windows 4.0 */
@@ -236,6 +237,78 @@ void sub_0045249E(void) {   /* _fprintf(stream, fmt, ...) */
     }
     RET(n); g_esp += 4;
 }
+/* fscanf(stream, fmt, ...) -- sub_0045223E. The lifted MSVC scanf core reads via
+ * a lowio path that bypasses our host FILE layer, so it never sees file bytes.
+ * This host implementation reads through host_file_getc and covers the formats
+ * the game uses to parse its text manifests (mission.ini, *.LVL): %d/%i/%u/%x/%o,
+ * %s, %c, %f/%g/%e, plus literal and whitespace matching. cdecl varargs. */
+void sub_0045223E(void) {
+    uint32_t stream = MEM32(g_esp + 4), fmt = MEM32(g_esp + 8), ap = g_esp + 12;
+    uint32_t sh = host_stream_handle(stream);
+    int assigned = 0, c;
+    #define SC_GETC()  (sh ? host_file_getc(sh) : -1)
+    #define SC_UNGETC(ch) do { if (sh && (ch) >= 0) host_file_seek(sh, -1, 1 /*SEEK_CUR*/); } while (0)
+    #define SC_ISWS(ch) ((ch)==' '||(ch)=='\t'||(ch)=='\n'||(ch)=='\r'||(ch)=='\f'||(ch)=='\v')
+    for (uint32_t f = fmt; MEM8(f); ) {
+        uint8_t fc = MEM8(f++);
+        if (SC_ISWS(fc)) { do { c = SC_GETC(); } while (SC_ISWS(c)); SC_UNGETC(c); continue; }
+        if (fc != '%') { c = SC_GETC(); if (c != fc) { SC_UNGETC(c); goto sc_done; } continue; }
+        int suppress = 0, width = 0;
+        if (MEM8(f) == '*') { suppress = 1; f++; }
+        while (MEM8(f) >= '0' && MEM8(f) <= '9') { width = width * 10 + (MEM8(f) - '0'); f++; }
+        while (MEM8(f)=='l'||MEM8(f)=='h'||MEM8(f)=='L') f++;
+        uint8_t conv = MEM8(f++);
+        if (conv == '%') { c = SC_GETC(); if (c != '%') { SC_UNGETC(c); goto sc_done; } continue; }
+        uint32_t arg = suppress ? 0 : MEM32(ap); if (!suppress) ap += 4;
+        if (conv != 'c') { do { c = SC_GETC(); } while (SC_ISWS(c)); } else c = SC_GETC();
+        if (c < 0) goto sc_done;
+        if (conv=='d'||conv=='i'||conv=='u'||conv=='x'||conv=='X'||conv=='o') {
+            int neg = 0, any = 0, w = width ? width : 1<<30, base = (conv=='x'||conv=='X')?16:(conv=='o')?8:10;
+            long val = 0;
+            if (c=='-'){neg=1;c=SC_GETC();w--;} else if(c=='+'){c=SC_GETC();w--;}
+            while (c>=0 && w>0) {
+                int d;
+                if (c>='0'&&c<='9') d=c-'0';
+                else if (c>='a'&&c<='f') d=c-'a'+10;
+                else if (c>='A'&&c<='F') d=c-'A'+10;
+                else break;
+                if (d>=base) break;
+                val=val*base+d; any=1; c=SC_GETC(); w--;
+            }
+            SC_UNGETC(c);
+            if (!any) goto sc_done;
+            if (neg) val=-val;
+            if (arg) MEM32(arg)=(uint32_t)val;
+            if (!suppress) assigned++;
+        } else if (conv=='s') {
+            int n=0, w = width ? width : 1<<30;
+            while (c>=0 && !SC_ISWS(c) && n<w) { if (arg) MEM8(arg+n)=(uint8_t)c; n++; c=SC_GETC(); }
+            SC_UNGETC(c);
+            if (arg) MEM8(arg+n)=0;
+            if (n==0) goto sc_done;
+            if (!suppress) assigned++;
+        } else if (conv=='c') {
+            int w = width ? width : 1;
+            for (int n=0; n<w && c>=0; n++) { if (arg) MEM8(arg+n)=(uint8_t)c; if (n+1<w) c=SC_GETC(); }
+            if (!suppress) assigned++;
+        } else if (conv=='f'||conv=='g'||conv=='e'||conv=='E'||conv=='G') {
+            char nb[80]; int n=0;
+            if (c=='-'||c=='+'){ nb[n++]=(char)c; c=SC_GETC(); }
+            while (c>=0 && n<78 && ((c>='0'&&c<='9')||c=='.'||c=='e'||c=='E'||c=='-'||c=='+')) { nb[n++]=(char)c; c=SC_GETC(); }
+            SC_UNGETC(c);
+            nb[n]=0; if (n==0) goto sc_done;
+            double dv = atof(nb);
+            if (arg) { float fv=(float)dv; uint32_t bits; memcpy(&bits,&fv,4); MEM32(arg)=bits; }
+            if (!suppress) assigned++;
+        } else { goto sc_done; }
+    }
+sc_done:
+    RET((uint32_t)assigned);
+    g_esp += 4;   /* pop dummy ret only (cdecl: caller cleans varargs) */
+    #undef SC_GETC
+    #undef SC_UNGETC
+    #undef SC_ISWS
+}
 void sub_0045337F(void) { RET(0); g_esp += 4; }   /* _fflush(stream) */
 void sub_0042A400(void) {   /* game get-file-length(path) -> size or -1 */
     RET(host_filelength(MEM32(g_esp + 4))); g_esp += 4;
@@ -297,29 +370,55 @@ void imp_CreateDIBSection(void) { /* (hdc, pbmi, usage, ppvBits, hSection, offse
     RET(host_create_dib(MEM32(g_esp + 8), MEM32(g_esp + 16))); STDRET(6);
 }
 void imp_SetDIBColorTable(void) { /* (hdc, start, n, prgbq) */
+    fprintf(stderr, "[pal] SetDIBColorTable start=%u n=%u\n", MEM32(g_esp+8), MEM32(g_esp+12));
     host_set_dib_colors(MEM32(g_esp + 8), MEM32(g_esp + 12), MEM32(g_esp + 16));
     RET(MEM32(g_esp + 12)); STDRET(4);
 }
+void imp_CreatePalette(void) { host_set_logpalette(MEM32(g_esp + 4)); RET(0x00040001u); STDRET(1); }
 void imp_StretchBlt(void) { host_blit(); RET(1); STDRET(11); }
 void imp_BitBlt(void)     { host_blit(); RET(1); STDRET(9); }
 void imp_PeekMessageA(void) {  /* (lpMsg, hwnd, min, max, removeFlag) -> have message? */
-    int quit = host_pump();
-    uint32_t lpMsg = ARG(0);
-    if (quit && lpMsg) {       /* deliver WM_QUIT so the game's loop exits cleanly */
+    uint32_t lpMsg = ARG(0), removeFlag = ARG(4);
+    host_present_tick();
+    /* Hand real input (WM_KEY/WM_CHAR/mouse) to the game's own loop -- it reads
+     * keys from the PeekMessage result, not via its WndProc (which DefWindowProcs
+     * them). This is what lets F2/Enter etc. actually reach the game. */
+    if (host_peek_game_msg(lpMsg, removeFlag != 0)) { RET(1); STDRET(5); return; }
+    if (host_should_quit() && lpMsg) {     /* deliver WM_QUIT so the game's loop exits cleanly */
         MEM32(lpMsg + 0) = 0; MEM32(lpMsg + 4) = 0x0012 /*WM_QUIT*/;
         MEM32(lpMsg + 8) = 0;  MEM32(lpMsg + 12) = 0;
-        RET(1);
-    } else {
-        RET(0);                /* no message -> game renders a frame */
+        RET(1); STDRET(5); return;
     }
+    RET(0);                    /* no message -> game renders a frame */
     STDRET(5);
 }
 void imp_GetMessageA(void) {   /* (lpMsg, hwnd, min, max) */
-    int quit = host_pump();
     uint32_t lpMsg = ARG(0);
-    if (lpMsg) { MEM32(lpMsg + 0) = 0; MEM32(lpMsg + 4) = quit ? 0x0012 : 0; MEM32(lpMsg + 8) = 0; MEM32(lpMsg + 12) = 0; }
-    RET(quit ? 0 : 1);         /* GetMessage returns 0 on WM_QUIT */
-    STDRET(4);
+    host_present_tick();
+    if (host_peek_game_msg(lpMsg, 1)) { RET(1); STDRET(4); return; }
+    if (host_should_quit()) {
+        if (lpMsg) { MEM32(lpMsg + 0) = 0; MEM32(lpMsg + 4) = 0x0012; MEM32(lpMsg + 8) = 0; MEM32(lpMsg + 12) = 0; }
+        RET(0); STDRET(4); return;        /* GetMessage returns 0 on WM_QUIT */
+    }
+    if (lpMsg) { MEM32(lpMsg + 0) = 0; MEM32(lpMsg + 4) = 0; MEM32(lpMsg + 8) = 0; MEM32(lpMsg + 12) = 0; }
+    RET(1); STDRET(4);         /* no quit: report an (empty) message, keep looping */
+}
+
+/* The front-end's menu keys (F2 = New Game, F1 = Help, ...) are an ACCELERATOR
+ * table, not WndProc keystrokes. The game's message loop calls TranslateAccelerator
+ * to convert a keydown into a WM_COMMAND. We point LoadAccelerators at the loaded
+ * RT_ACCELERATOR resource and translate against it. */
+void imp_LoadAcceleratorsA(void) {     /* (hInst, lpTableName) */
+    RET(0x0054D7F8u); STDRET(2);       /* sim VA of RT_ACCELERATOR id 128 */
+}
+void imp_TranslateAcceleratorA(void) { /* (hWnd, hAccTable, lpMsg) */
+    if (host_translate_accel(ARG(1), ARG(2))) { RET(1); } else { RET(0); }
+    STDRET(3);
+}
+/* The front-end info dialogs (256-colour warning, Quick Help) are modal; we have
+ * no real dialog, so dismiss them as if the user clicked OK (IDOK). */
+void imp_DialogBoxParamA(void) {       /* (hInst, lpTemplate, hWndParent, lpDialogFunc, dwInitParam) */
+    RET(1); STDRET(5);
 }
 
 /* ---- heap: replace the fragile lifted MSVC small-block heap ---- */
