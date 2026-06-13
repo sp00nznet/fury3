@@ -173,6 +173,22 @@ we apply to *your* binary.
 
 Newest first. This is the running diary of the recompilation.
 
+### 2026-06-13 — Phase 8: the title screen renders in full colour 🎨
+The "frozen 2-colour screen" turned out to be the **Fury³ title screen** — loaded
+correctly all along, then wrecked by one bad lookup table.
+- Proved it: the displayed buffer is a perfect per-pixel remap of `ART/TITLE.RAW`
+  (0 conflicts over its 166 colours), and the host `fread` reads all 166 colours in.
+- The generic image loader remaps every pixel through a 256-byte palette-translation
+  table at `0x47C770`, which is built wrong (`[0..31]→10, [32..255]→0`) by an FPU-heavy
+  builder (`sub_00444D10`) even though its input palette (vga.act) is correct.
+- **Forcing that table to identity yields the pixel-perfect, full-colour "Microsoft
+  FURY³" title screen.** So the whole front-end pipeline is correct — load, remap,
+  snapshot, blit, present — and only this one table is wrong.
+- Also fixed `DispatchMessageA` to route to the WndProc, so the game's flag-polling
+  input loops work (both input styles now functional).
+- Next: fix the translation-table builder (a proper fix, since level art needs real
+  non-identity palette translation), then the front-end→flight launch.
+
 ### 2026-06-13 — Phase 8: input works, New Game starts 🎮
 The title wasn't frozen on a bug — it was waiting for input we never delivered.
 - **The game reads keys from its own `PeekMessage` loop**, not its `WndProc` (which

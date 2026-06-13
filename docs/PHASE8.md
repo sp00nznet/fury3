@@ -129,22 +129,34 @@ indices). And `fread` delivers TITLE.RAW correctly — instrumenting the host `f
 showed **166 distinct colours** read into the surface. So the front-end is *working*: it
 reaches the title, loads the right art, and displays it.
 
-The bug is a **colour remap applied after the load**: every title index maps to just two
-output indices on a clean threshold — `index < 32 → 10`, `index ≥ 32 → 0` (black + grey).
-That's not a gradient (so not the light table `VGA.LTE`, which doesn't collapse it) — it
-looks like a palette-match/shade step matched against a mostly-black palette, or a remap
-table built/applied wrong, run somewhere between the title load (`sub_0044FBF0` →
-`sub_00420F60` fread) and the snapshot copy. The blit itself (`sub_0040BCC0`) is a straight
-`rep movsd`, so the work buffer is already collapsed before it.
+## The remap is a 256-byte palette-translation table at 0x47C770 — built wrong
+
+The generic image loader `sub_00420F60` (fread the .RAW, then a per-pixel loop at
+`L_00420FC6`) remaps every pixel through a 256-byte table at **`0x47C770`**:
+`pixel = table[pixel]`. The runtime table is `[0..31] → 10, [32..255] → 0` — a clean
+threshold, collapsing the 166-colour title to black+grey. `0x47C770` is in `.bss`
+(zero-init) and built at runtime by an FPU-heavy color/shade builder (`sub_00444D10`);
+its input palette `0x4EB630` is the correct vga.act grayscale ramp, so the **builder
+itself is producing the wrong table** (it should be ≈identity when an image's palette
+matches the current palette, as the title's does).
+
+**Confirmed by experiment:** forcing `0x47C770` to identity before the title load makes
+the work buffer come out at **166 colours**, and rendering it produces the **pixel-perfect
+full-colour "Microsoft FURY³" title screen**. So the entire front-end pipeline — load,
+remap, snapshot, blit, present — is correct; only this one translation table is wrong.
+(Forcing identity globally is *not* a fix: level images carry their own `.act` palettes
+and need a real, non-identity translation — so the builder must be fixed, not bypassed.)
 
 ## Current frontier
 
-1. **Find the title colour-remap** — what writes the `{0,10}` (threshold-at-32) values
-   over the freshly-loaded 166-colour TITLE.RAW. That's the concrete next bug, and likely
-   the same mechanism gating other screens (so fixing it may light up the whole front-end).
-2. **Front-end → flight** — New Game preloads the mission (models/HUD/music) but returns to
-   the front-end without loading the level geometry (`atmos.raw`/`.tex`) or entering the 3D
-   render; trace `sub_00426890` → `sub_00401690`/`sub_00426690` to find the launch path.
+1. **Fix the `0x47C770` translation-table builder (`sub_00444D10`)** — it should produce
+   an identity/near-identity map when the source palette equals the current palette, but
+   yields `[0..31]→10, [32..255]→0`. This single table gates the colour of the whole
+   front-end (and likely level backgrounds). Suspect an FPU/interpolation bug
+   (scale `[0x53A238]`=0.0667=1/15 reads correctly, so look at the loop math/bounds).
+2. **Front-end → flight** — New Game preloads the mission (models/HUD/music) but returns
+   to the front-end without loading level geometry (`atmos.raw`/`.tex`); trace
+   `sub_00426890` → `sub_00401690`/`sub_00426690` for the launch path.
 3. **Threads + audio** — the game `CreateThread`s an **audio-mixer** worker
    (`sub_00409B90` → `sub_0044A000` → `waveOutWrite`) we stub; running a second lifted
    thread needs thread-local registers. Then `waveOut` output.
