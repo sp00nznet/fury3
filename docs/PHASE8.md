@@ -149,16 +149,18 @@ and need a real, non-identity translation — so the builder must be fixed, not 
 
 ## Current frontier
 
-1. **Fix the `0x47C770` translation table** — at the title remap it reads
-   `[0..31]→10, [32..255]→0`. Surprise: the obvious builder `sub_00444D10` (which writes
-   `table[i]=i` identity to `0x47C770` level-0 and interpolated shades to `0x47C870+`)
-   **never runs** (hooking its exit prints nothing). And `0x47C770` has no literal-address
-   writer other than that identity store, so the `{0..31→10}` values come from a
-   **register-pointer write** (e.g. `[reg+disp]` with `reg+disp==0x47C770`) that a literal
-   grep can't find. Next: set a memory-write watch on `0x47C770` (or scan it each
-   lifted-call via the tracer) to catch the writer + `g_cur_func`, then fix it. Forcing
-   the table to identity is confirmed to render the title perfectly, but isn't a safe blind
-   fix (level art may need real palette translation).
+1. **Fix the `{0..31→10, 32+→0}` palette table** — traced a two-table chain:
+   `sub_004432F0` composes `0x47C770[i] = 0x47EA30[0x47C770[i]]` (caught via a memory-write
+   watch on `0x47C770` in the trace hook — `sub_004432F0` was the last function before it
+   flipped). Both `0x47C770` and **`0x47EA30`** read `{0..31→10, 32+→0}` at title time, so
+   `0x47EA30` is the source table that `sub_004432F0` copies in. The obvious shade builder
+   `sub_00444D10` never runs, and neither table has a literal-address writer, so `0x47EA30`
+   is filled by a **register-pointer write** further up. Implementing `GetSystemPaletteEntries`
+   to return the real palette (a plausible source of a bad match) did **not** fix it — so the
+   source is elsewhere. Next: set the same write-watch on **`0x47EA30`** to catch its builder
+   + `g_cur_func`. (Forcing `0x47C770` to identity still renders the title perfectly — the
+   pipeline is correct; only this table chain is wrong. Not a safe blind fix: level art needs
+   real palette translation.)
 2. **Front-end → flight** — New Game preloads the mission (models/HUD/music) but returns
    to the front-end without loading level geometry (`atmos.raw`/`.tex`); trace
    `sub_00426890` → `sub_00401690`/`sub_00426690` for the launch path.
