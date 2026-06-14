@@ -430,7 +430,7 @@ void host_present_tick(void) {
     { static int once=0; if(!once && g_hwnd){once=1; recomp_call_va(0x00425860u); fprintf(stderr,"[camp] forced sub_00425860 (hardcoded campaign init)\n");} }
     { static int dumped=0; if(!dumped && host_millis()>50000){ dumped=1; recomp_dump_trace("steady-state @50s"); } }
     { static uint32_t lp=0; if(getenv("FURY3_DT") && (lp++%120)==0)
-        fprintf(stderr,"[dt] ms=%u dword_4EB9D0=%d frametimer=%d\n",host_millis(),(int)MEM32(0x004EB9D0),(int)MEM32(0x004EB9D4)); }
+        fprintf(stderr,"[dt] ms=%u dt=%d cur_func=0x%08X newgame[542464]=%d keyflag[541F14]=%d\n",host_millis(),(int)MEM32(0x004EB9D0),g_cur_func,(int)MEM32(0x00542464),(int)MEM32(0x00541F14)); }
     /* No real keyboard focus in headless testing: synthesize F2 (New Game, per
      * the Quick-Help dialog) / Enter periodically. Posted to the real queue so
      * host_peek_game_msg() hands them to the game's own input loop. */
