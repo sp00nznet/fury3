@@ -181,6 +181,11 @@ void sub_00452523(void) {
 void sub_0045250C(void) {   /* _fopen(name, mode) -> FILE* (our struct) or NULL */
     RET(host_fopen(MEM32(g_esp + 4), MEM32(g_esp + 8))); g_esp += 4;
 }
+/* ms_p5_mp_test_fdiv: the Pentium FDIV-bug test. The lifted FP test mis-detects the
+ * bug, which sets _adjust_fdiv (0x5433B0) and routes every FP divide through the
+ * (broken-in-lift) software helper sub_00451340 -> NaN across all FP math. The host
+ * CPU has no FDIV bug, so report "clean" (0). This un-NaNs the 3D shade/lighting. */
+void sub_00454818(void) { RET(0); g_esp += 4; }
 void sub_004508F0(void) {   /* _fclose(stream) */
     uint32_t h = host_stream_handle(MEM32(g_esp + 4));
     if (h) host_file_close(h);

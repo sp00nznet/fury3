@@ -54,6 +54,10 @@ HOST_SHIM = {
     0x0045ADB9,  # calloc
     0x0045E49F,  # realloc
     0x0042A400,  # game get-file-length (bypass broken POD lookup)
+    0x00454818,  # ms_p5_mp_test_fdiv: the MSVC Pentium-FDIV-bug test. Our lifted FP test
+                 #   mis-detects the bug -> _adjust_fdiv (0x5433B0) gets set -> every FP
+                 #   divide routes through the (broken) software helper sub_00451340 ->
+                 #   NaN across all FP math (shade ramp, lighting). Force "no bug" (RET 0).
 }
 FPU_CMP = {'EQ':'==','NE':'!=','B':'<','BE':'<=','A':'>','AE':'>=',
            'L':'<','LE':'<=','G':'>','GE':'>='}

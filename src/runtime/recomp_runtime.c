@@ -474,12 +474,15 @@ void host_present_tick(void) {
     }
     if (best) { g_dib_buf = best; host_blit();
         if (getenv("FURY3_DUMP")) {        /* capture each new peak-content frame + periodic */
+            extern void host_dump_voxel(const char*,uint32_t);
             static uint32_t peak = 0, fn = 0;
             if (bestnz > peak + 200 || (fn % 60) == 0) {
                 if (bestnz > peak) peak = bestnz;
                 char path[80];
                 snprintf(path, sizeof(path), "build/frames/f%06u_nz%05u_%08X.bmp", host_millis(), bestnz, best);
                 host_dump_bmp(path, best);
+                snprintf(path, sizeof(path), "build/frames/vx%06u.bmp", host_millis());   /* 3D voxel render target */
+                host_dump_voxel(path, 0x0047BB70u);
             }
             fn++;
         }
