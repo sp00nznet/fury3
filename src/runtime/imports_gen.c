@@ -246,8 +246,26 @@ static void imp_CheckMenuItem(void) { IMPORT_STUB("CheckMenuItem"); RET(0); STDR
 static void imp_waveOutOpen(void) { IMPORT_STUB("waveOutOpen"); RET(0); STDRET(7); }
 /* WINMM.dll!mciGetErrorStringA  (3 args) */
 static void imp_mciGetErrorStringA(void) { IMPORT_STUB("mciGetErrorStringA"); RET(0); STDRET(3); }
-/* WINMM.dll!mciSendStringA  (4 args) */
-static void imp_mciSendStringA(void) { IMPORT_STUB("mciSendStringA"); RET(0); STDRET(4); }
+/* WINMM.dll!mciSendStringA  (4 args). No real MCI/video, but the briefing/cutscene
+ * code polls "status <dev> mode" and waits for "stopped"; if the return buffer is
+ * never written it spins forever. Report every clip as already stopped so the
+ * briefing advances. (Generated file -- mirror any change in the generator.) */
+static void imp_mciSendStringA(void) {
+    uint32_t cmd = ARG(0), ret = ARG(1), cch = ARG(2);
+    char c[256]; uint32_t i = 0;
+    if (cmd) while (i < sizeof(c) - 1 && MEM8(cmd + i)) { c[i] = (char)MEM8(cmd + i); i++; }
+    c[i] = 0;
+    for (char* p = c; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;   /* tolower */
+    fprintf(stderr, "[mci] %s\n", c);
+    if (ret && cch && strstr(c, "status")) {
+        const char* st = "stopped";                /* claim playback finished */
+        uint32_t n = 0; while (st[n] && n + 1 < cch) { MEM8(ret + n) = (uint8_t)st[n]; n++; }
+        MEM8(ret + n) = 0;
+    } else if (ret && cch) {
+        MEM8(ret) = 0;
+    }
+    RET(0); STDRET(4);
+}
 /* WINMM.dll!joyGetNumDevs  (0 args) */
 static void imp_joyGetNumDevs(void) { IMPORT_STUB("joyGetNumDevs"); RET(0); STDRET(0); }
 /* WINMM.dll!waveOutReset  (1 args) */

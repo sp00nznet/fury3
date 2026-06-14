@@ -377,6 +377,7 @@ static int is_input_msg(UINT m) {
 
 void host_present_tick(void) {
     { static int once=0; if(!once && g_hwnd){once=1; recomp_call_va(0x00425860u); fprintf(stderr,"[camp] forced sub_00425860 (hardcoded campaign init)\n");} }
+    { static int dumped=0; if(!dumped && host_millis()>15000){ dumped=1; recomp_dump_trace("steady-state @15s"); } }
     /* No real keyboard focus in headless testing: synthesize F2 (New Game, per
      * the Quick-Help dialog) / Enter periodically. Posted to the real queue so
      * host_peek_game_msg() hands them to the game's own input loop. */
