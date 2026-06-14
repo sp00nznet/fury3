@@ -348,6 +348,33 @@ void host_dump_bmp(const char* path, uint32_t buf) {
     fprintf(stderr, "[gfx] dumped %s (%dx%d)\n", path, w, h);
 }
 
+/* Voxel-aware dump: Fury3's span rasterizer is column-major -- dword_47BB70[x] is
+ * the base of screen column x and pixel(x,y) = MEM8(col[x] + y). Transpose into a
+ * row-major image and save (through the palette). table = VA of the 320-entry
+ * column-pointer table (0x47BB70). */
+void host_dump_voxel(const char* path, uint32_t table) {
+    if (!table) return;
+    int w = g_dib_w, h = g_dib_h, row = w * 3;
+    uint32_t pix = (uint32_t)row * h, total = 54 + pix, nz = 0;
+    FILE* f = fopen(path, "wb"); if (!f) return;
+    uint8_t hdr[54] = {0};
+    hdr[0]='B'; hdr[1]='M';
+    *(uint32_t*)(hdr+2)=total; *(uint32_t*)(hdr+10)=54;
+    *(uint32_t*)(hdr+14)=40; *(int32_t*)(hdr+18)=w; *(int32_t*)(hdr+22)=h;
+    *(uint16_t*)(hdr+26)=1; *(uint16_t*)(hdr+28)=24; *(uint32_t*)(hdr+34)=pix;
+    fwrite(hdr,1,54,f);
+    for (int y = h - 1; y >= 0; y--) {             /* BMP bottom-up; dword_47BB70[y]=row base */
+        uint32_t rowp = MEM32(table + (uint32_t)y * 4);
+        for (int x = 0; x < w; x++) {
+            uint8_t idx = rowp ? MEM8(rowp + (uint32_t)x) : 0;
+            if (idx) nz++;
+            fputc(g_pal[idx].rgbBlue, f); fputc(g_pal[idx].rgbGreen, f); fputc(g_pal[idx].rgbRed, f);
+        }
+    }
+    fclose(f);
+    fprintf(stderr, "[gfx] voxel-dumped %s nz=%u\n", path, nz);
+}
+
 /* Blit the 8-bit DIB to the window, scaled to the client area. */
 void host_blit(void) {
     if (!g_hwnd || !g_dib_buf) return;
@@ -438,6 +465,8 @@ void host_present_tick(void) {
     uint32_t wb = MEM32(0x004EBC48);
     if (wb && wb != recent[0]) { recent[3]=recent[2]; recent[2]=recent[1]; recent[1]=recent[0]; recent[0]=wb; }
     for (int r = 0; r < 4; r++) if (recent[r]) cands[nc++] = recent[r];
+    uint32_t rt = MEM32(0x0047BB70);             /* span-rasterizer row-0 ptr = 3D render target */
+    if (rt >= FURY3_HEAP_BASE && rt < FURY3_HEAP_BASE + FURY3_HEAP_SIZE) cands[nc++] = rt;
     for (int c = 0; c < nc; c++) {
         uint32_t nz = 0, b = cands[c];
         for (int i = 0; i < g_dib_w * g_dib_h; i += 16) if (MEM8(b + i)) nz++;
