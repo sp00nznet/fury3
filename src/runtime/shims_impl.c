@@ -424,9 +424,14 @@ void imp_DispatchMessageA(void) {      /* (lpMsg) -> route to the game's WndProc
     RET(0); STDRET(1);
 }
 void imp_DialogBoxParamA(void) {       /* (hInst, lpTemplate, hWndParent, lpDialogFunc, dwInitParam) */
-    if (ARG(1) == 0x91) {              /* "Select Mission" -> choose the first mission */
+    uint32_t tmpl = ARG(1);
+    if (tmpl == 0x91) {                /* "Select Mission" -> choose the first mission */
         MEM32(0x0045FCC0) = 0;
         RET(0);
+    } else if (tmpl == 0x8D) {         /* pilot/difficulty dialog: simulate clicking OK */
+        MEM32(0x00460060) = 1;         /* dword_460060 = 1 (OK pressed) -- New Game proceeds */
+        MEM32(0x0053E7BC) = 1;         /* dword_53E7BC = difficulty (WM_INITDIALOG default) */
+        RET(0);                        /* the game reads [0x460060], not the return value */
     } else {
         RET(1);                        /* info dialogs: IDOK */
     }
