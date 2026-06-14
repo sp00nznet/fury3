@@ -82,7 +82,7 @@ faults downstream of **stubbed resource/asset loading** — which is Phase 7. Se
 [docs/PHASE6.md](docs/PHASE6.md) and the [progress log](#progress-log).
 
 ```
-[#########################################-]  Phase 8  ·  it takes input and starts a New Game!
+[##########################################]  Phase 8  ·  renders its title screen in full colour!
 ```
 
 🟢 **Phase 8 — The game takes input and starts a New Game.** The "frozen title" was an
@@ -172,6 +172,17 @@ we apply to *your* binary.
 ## Progress log
 
 Newest first. This is the running diary of the recompilation.
+
+### 2026-06-13 — Phase 8: SOLVED — the title renders in colour (9th lifter bug) ✅
+Cracked the colour collapse by comparing our lift of the palette-ramp builder
+(`sub_00443040`) against **IDA Hex-Rays' decompilation of the original**. The
+decompiler showed a clean accumulator loop (`byte[i]=(int)v5; v5+=step`); ours wasn't
+accumulating because the x87 stack desynced. The bug: **`fstp st(i)` was lifted as
+`_st[i] = fp_pop()`** — but x86 copies `ST(0)→ST(i)` *then* pops (value lands at
+`st(i-1)`), and `fstp st(0)` must just discard. Fixed in the lifter to
+`{ _st[i] = _st[0]; fp_pop(); }` and pushed to pcrecomp. **The recompiled Fury³ now
+renders its 166-colour "Microsoft FURY³" title screen through its own palette — no
+hacks.** A genuine FPU-stack fix that likely also helps the 3D-transform/shading paths.
 
 ### 2026-06-13 — Phase 8: the title screen renders in full colour 🎨
 The "frozen 2-colour screen" turned out to be the **Fury³ title screen** — loaded

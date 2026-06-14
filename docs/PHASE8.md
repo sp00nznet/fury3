@@ -147,34 +147,34 @@ remap, snapshot, blit, present — is correct; only this one translation table i
 (Forcing identity globally is *not* a fix: level images carry their own `.act` palettes
 and need a real, non-identity translation — so the builder must be fixed, not bypassed.)
 
+## SOLVED — it was a 9th lifter bug: `fstp st(i)` pop order
+
+The `{0..31→10, 32+→0}` table is built by `sub_00443040`, which constructs a per-index
+colour ramp from palette *ramp-range* pairs (`0x47E980`: groups `0-31, 32-63, …`), and
+`sub_004432F0` composes it into `0x47C770`. Comparing `sub_00443040` against the **IDA
+Hex-Rays decompilation of the original binary** showed its inner loop is a clean
+accumulator: `byte[v7] = (int)v5; v5 += step`, ramping from `10.0`. Our output was flat
+(no accumulation) — so the x87 stack was desyncing.
+
+The culprit: the loop juggles the FPU stack with `fstp st(2)` / `fstp st(0)`, and the
+lifter emitted `_st[i] = fp_pop()` for `fstp st(i)`. That's **off by one**: x86
+`fstp st(i)` copies `ST(0)→ST(i)` *then* pops, so the stored value lands at `st(i-1)`;
+popping first and then storing into `st[i]` desyncs the stack (and `fstp st(0)`, the
+common "discard top", wrongly *kept* the popped value). Fixed in the lifter to
+`{ _st[i] = _st[0]; fp_pop(); }` (pushed to pcrecomp `lift32.py`).
+
+**Result: the recompiled Fury³ renders its 166-colour "Microsoft FURY³" title screen
+correctly, through its own palette — no hacks.** This was the 9th lifter bug found on this
+target (after the FPU `st(i)` base-index fix), and like that one it's an FPU-stack issue
+that quietly corrupted floating-point math everywhere; expect other FP-heavy paths
+(3D transforms, shading) to improve too.
+
 ## Current frontier
 
-1. **Fix the `{0..31→10, 32+→0}` palette table** — traced a two-table chain:
-   `sub_004432F0` composes `0x47C770[i] = 0x47EA30[0x47C770[i]]` (caught via a memory-write
-   watch on `0x47C770` in the trace hook — `sub_004432F0` was the last function before it
-   flipped). Both `0x47C770` and **`0x47EA30`** read `{0..31→10, 32+→0}` at title time, so
-   `0x47EA30` is the source table that `sub_004432F0` copies in. The obvious shade builder
-   `sub_00444D10` never runs, and neither table has a literal-address writer, so `0x47EA30`
-   is filled by a **register-pointer write** further up. Implementing `GetSystemPaletteEntries`
-   to return the real palette (a plausible source of a bad match) did **not** fix it — so the
-   source is elsewhere. Next: set the same write-watch on **`0x47EA30`** to catch its builder
-   + `g_cur_func`. (Forcing `0x47C770` to identity still renders the title perfectly — the
-   pipeline is correct; only this table chain is wrong. Not a safe blind fix: level art needs
-   real palette translation.)
-
-   **Root located:** write-watching `0x47EA30` points at **`sub_00443040`** — it sets up
-   palette *ramp-range* pairs at `0x47E980` (groups `0-31, 32-63, 64-95, …`) and builds the
-   remap via FPU interpolation. Its `fsub st(1)` (`D8 E1` = `FSUB ST(0),ST(1)`) lifts
-   correctly to `_st[0] -= _st[1]`, so it's not an FPU operand-direction bug. The
-   `{0..31→10, 32+→0}` shape looks like a **fade/darken step** (the title's index-based
-   fade-in) stuck at its darkest — i.e. the front-end fade isn't advancing, leaving the
-   remap at step 0. Next: determine why `sub_00443040`'s output is the dark step (a fade
-   level/counter input, or its source palette/ranges), or whether a fade loop that should
-   ramp `0x47EA30` toward identity isn't running.
-2. **Front-end → flight** — New Game preloads the mission (models/HUD/music) but returns
+1. **Front-end → flight** — New Game preloads the mission (models/HUD/music) but returns
    to the front-end without loading level geometry (`atmos.raw`/`.tex`); trace
    `sub_00426890` → `sub_00401690`/`sub_00426690` for the launch path.
-3. **Threads + audio** — the game `CreateThread`s an **audio-mixer** worker
+2. **Threads + audio** — the game `CreateThread`s an **audio-mixer** worker
    (`sub_00409B90` → `sub_0044A000` → `waveOutWrite`) we stub; running a second lifted
    thread needs thread-local registers. Then `waveOut` output.
 
