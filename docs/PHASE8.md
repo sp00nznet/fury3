@@ -161,6 +161,16 @@ and need a real, non-identity translation — so the builder must be fixed, not 
    + `g_cur_func`. (Forcing `0x47C770` to identity still renders the title perfectly — the
    pipeline is correct; only this table chain is wrong. Not a safe blind fix: level art needs
    real palette translation.)
+
+   **Root located:** write-watching `0x47EA30` points at **`sub_00443040`** — it sets up
+   palette *ramp-range* pairs at `0x47E980` (groups `0-31, 32-63, 64-95, …`) and builds the
+   remap via FPU interpolation. Its `fsub st(1)` (`D8 E1` = `FSUB ST(0),ST(1)`) lifts
+   correctly to `_st[0] -= _st[1]`, so it's not an FPU operand-direction bug. The
+   `{0..31→10, 32+→0}` shape looks like a **fade/darken step** (the title's index-based
+   fade-in) stuck at its darkest — i.e. the front-end fade isn't advancing, leaving the
+   remap at step 0. Next: determine why `sub_00443040`'s output is the dark step (a fade
+   level/counter input, or its source palette/ranges), or whether a fade loop that should
+   ramp `0x47EA30` toward identity isn't running.
 2. **Front-end → flight** — New Game preloads the mission (models/HUD/music) but returns
    to the front-end without loading level geometry (`atmos.raw`/`.tex`); trace
    `sub_00426890` → `sub_00401690`/`sub_00426690` for the launch path.
