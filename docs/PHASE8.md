@@ -149,11 +149,16 @@ and need a real, non-identity translation — so the builder must be fixed, not 
 
 ## Current frontier
 
-1. **Fix the `0x47C770` translation-table builder (`sub_00444D10`)** — it should produce
-   an identity/near-identity map when the source palette equals the current palette, but
-   yields `[0..31]→10, [32..255]→0`. This single table gates the colour of the whole
-   front-end (and likely level backgrounds). Suspect an FPU/interpolation bug
-   (scale `[0x53A238]`=0.0667=1/15 reads correctly, so look at the loop math/bounds).
+1. **Fix the `0x47C770` translation table** — at the title remap it reads
+   `[0..31]→10, [32..255]→0`. Surprise: the obvious builder `sub_00444D10` (which writes
+   `table[i]=i` identity to `0x47C770` level-0 and interpolated shades to `0x47C870+`)
+   **never runs** (hooking its exit prints nothing). And `0x47C770` has no literal-address
+   writer other than that identity store, so the `{0..31→10}` values come from a
+   **register-pointer write** (e.g. `[reg+disp]` with `reg+disp==0x47C770`) that a literal
+   grep can't find. Next: set a memory-write watch on `0x47C770` (or scan it each
+   lifted-call via the tracer) to catch the writer + `g_cur_func`, then fix it. Forcing
+   the table to identity is confirmed to render the title perfectly, but isn't a safe blind
+   fix (level art may need real palette translation).
 2. **Front-end → flight** — New Game preloads the mission (models/HUD/music) but returns
    to the front-end without loading level geometry (`atmos.raw`/`.tex`); trace
    `sub_00426890` → `sub_00401690`/`sub_00426690` for the launch path.
