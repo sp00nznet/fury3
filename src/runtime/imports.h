@@ -64,6 +64,7 @@ void     host_blit(void);
 int      host_pump(void);
 int      host_should_quit(void);
 void     host_present_tick(void);
+void     host_frame_throttle(void);
 int      host_peek_game_msg(uint32_t lpMsg, int remove);
 int      host_translate_accel(uint32_t accelVA, uint32_t lpMsg);
 void     host_dispatch_msg(uint32_t lpMsg);

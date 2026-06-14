@@ -12,6 +12,7 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>            /* timeBeginPeriod (frame-throttle precision) */
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -366,6 +367,23 @@ void host_blit(void) {
 
 void host_invalidate(void) { if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE); }
 
+/* Frame-rate cap. The game derives its per-frame time delta dword_4EB9D0 from
+ * timeGetTime() (1ms resolution): dt = (now - last)*1179.648/18. Our frames run
+ * far faster than 1ms, so two reads land in the same ms -> dt rounds to 0 and
+ * every time-based progression (briefing crawl, flight physics, animation)
+ * freezes. Pace the frame loop to ~60fps so the ms clock actually advances each
+ * frame; dt then scales with real frame time, so durations come out correct
+ * regardless of the cap. Called once per frame from the PeekMessage shim. */
+void host_frame_throttle(void) {
+    static uint32_t last = 0;
+    uint32_t now = host_millis();
+    if (last) {
+        uint32_t dt = now - last;
+        if (dt < 16) { Sleep(16 - dt); now = host_millis(); }
+    }
+    last = now;
+}
+
 /* Pump the window's messages, and present the game's DIB. Returns 1 to quit. */
 /* Window upkeep + presentation, with NO input-message consumption: the game
  * reads keys from its own PeekMessage loop, so we must leave WM_KEY/WM_CHAR/
@@ -378,32 +396,46 @@ static int is_input_msg(UINT m) {
 void host_present_tick(void) {
     { static int once=0; if(!once && g_hwnd){once=1; recomp_call_va(0x00425860u); fprintf(stderr,"[camp] forced sub_00425860 (hardcoded campaign init)\n");} }
     { static int dumped=0; if(!dumped && host_millis()>15000){ dumped=1; recomp_dump_trace("steady-state @15s"); } }
+    { static uint32_t lp=0; if(getenv("FURY3_DT") && (lp++%120)==0)
+        fprintf(stderr,"[dt] ms=%u dword_4EB9D0=%d frametimer=%d\n",host_millis(),(int)MEM32(0x004EB9D0),(int)MEM32(0x004EB9D4)); }
     /* No real keyboard focus in headless testing: synthesize F2 (New Game, per
      * the Quick-Help dialog) / Enter periodically. Posted to the real queue so
      * host_peek_game_msg() hands them to the game's own input loop. */
-    static int f2_sent = 0; static uint32_t last_key = 0;
-    if (g_hwnd && !f2_sent && host_millis() > 3000) {
-        f2_sent = 1; last_key = host_millis();
-        WPARAM vk = VK_F2;                       /* New Game -- fired once */
-        LPARAM sc = (LPARAM)(MapVirtualKeyA((UINT)vk, 0) << 16);
-        PostMessageA(g_hwnd, WM_KEYDOWN, vk, sc | 1);
-        PostMessageA(g_hwnd, WM_KEYUP,   vk, sc | 0xC0000001);
-        fprintf(stderr, "[input] injected F2 (New Game)\n");
-    } else if (g_hwnd && f2_sent && host_millis() - last_key > 1500) {
-        /* After New Game, the briefing/ready screens wait on a keypress
-         * ([0x541F14], set by the WndProc); nudge them along with Enter. */
-        last_key = host_millis();
-        WPARAM vk = VK_RETURN;
-        LPARAM sc = (LPARAM)(MapVirtualKeyA((UINT)vk, 0) << 16);
-        PostMessageA(g_hwnd, WM_KEYDOWN, vk, sc | 1);
-        PostMessageA(g_hwnd, WM_KEYUP,   vk, sc | 0xC0000001);
+    static uint32_t last_key = 0;
+    if (g_hwnd && host_millis() - last_key > 700) {
+        /* State-driven: keep firing F2 (New Game) until the new-game flag
+         * [0x542464] is set by the menu handler (sub_44EE2C) -- fixed-time
+         * injection raced with the now-throttled frame timing. Once New Game
+         * has started, nudge the briefing/ready screens ([0x541F14]) with Enter. */
+        static int new_game_started = 0;        /* latch: never re-fire F2 once New Game
+                                                 * began (the flag is transient) */
+        if (MEM32(0x00542464) != 0) new_game_started = 1;
+        WPARAM vk = (!new_game_started && host_millis() > 2500) ? VK_F2
+                  : (new_game_started ? VK_RETURN : 0);
+        if (vk) {
+            last_key = host_millis();
+            LPARAM sc = (LPARAM)(MapVirtualKeyA((UINT)vk, 0) << 16);
+            PostMessageA(g_hwnd, WM_KEYDOWN, vk, sc | 1);
+            PostMessageA(g_hwnd, WM_KEYUP,   vk, sc | 0xC0000001);
+            { static int logged_ng = 0; if (vk == VK_F2 && !logged_ng) { logged_ng = 1; fprintf(stderr, "[input] injecting F2 (New Game) until flag set\n"); }
+              if (vk == VK_RETURN) { static int once=0; if(!once){once=1; fprintf(stderr,"[input] New Game started; nudging with Enter\n"); } } }
+        }
     }
     /* Present whichever surface has the most content (the active buffer); also
      * consider the game's 320x200 work buffer at [0x4EBC48]. */
     static uint32_t pumps = 0;
     if ((pumps++ % 4) != 0) return;
+    if (getenv("FURY3_DUMP")) {   /* dump the game's 320x200 work buffer directly */
+        static uint32_t dn = 0;
+        if ((dn % 80) == 0) {
+            uint32_t wb = MEM32(0x004EBC48);
+            if (wb) { char path[80]; snprintf(path,sizeof(path),"build/frames/wb_%06u.bmp",host_millis()); host_dump_bmp(path, wb);
+                      fprintf(stderr,"[dump] wb=0x%08X @%ums\n", wb, host_millis()); }
+        }
+        dn++;
+    }
     uint32_t best = g_dib_buf, bestnz = 0;
-    uint32_t cands[10]; int nc = 0;
+    uint32_t cands[12]; int nc = 0;
     for (int i = 0; i < g_ndibs; i++) cands[nc++] = g_dibs[i];
     if (MEM32(0x004EBC48)) cands[nc++] = MEM32(0x004EBC48);
     for (int c = 0; c < nc; c++) {
@@ -413,12 +445,11 @@ void host_present_tick(void) {
     }
     if (best) { g_dib_buf = best; host_blit();
         if (getenv("FURY3_DUMP")) {
-            static uint32_t fn = 0; char path[80];
-            if ((fn % 200) == 0) {   /* periodic snapshot of EVERY surface */
-                for (int c = 0; c < nc; c++) {
-                    snprintf(path, sizeof(path), "build/frames/t%05u_c%d_%08X.bmp", fn, c, cands[c]);
-                    host_dump_bmp(path, cands[c]);
-                }
+            static uint32_t fn = 0;
+            if ((fn % 400) == 0) {     /* periodic snapshot of the active surface */
+                char path[80];
+                snprintf(path, sizeof(path), "build/frames/t%06u_%08X.bmp", host_millis(), best);
+                host_dump_bmp(path, best);
             }
             fn++;
         }
@@ -605,6 +636,7 @@ int host_is_file(uint32_t sh) { return sh >= FURY3_HANDLE_BASE && sh < FURY3_HAN
 #define FILE_STRUCT_SIZE 32
 
 uint32_t host_fopen(uint32_t name_va, uint32_t mode_va) {
+    if (getenv("FURY3_OPENLOG")) { char nm[200]; sim_read_str(name_va, nm, sizeof(nm)); fprintf(stderr, "[fopen] %s (caller=0x%08X)\n", nm, g_cur_func); }
     char m[16]; sim_read_str(mode_va, m, sizeof(m));
     uint32_t access = 0x80000000u, disp = 3 /*OPEN_EXISTING*/;
     for (char* p = m; *p; p++) {
@@ -870,6 +902,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     g_start_tick = GetTickCount();
+    timeBeginPeriod(1);          /* 1ms scheduler granularity so the frame throttle
+                                  * paces precisely (default ~15.6ms makes dt jitter) */
     host_index_build();
     host_load_act(FURY3_GAME_ROOT "/ART/VGA.ACT");   /* fallback palette so frames are visible during fade-in */
     AddVectoredExceptionHandler(1, veh);

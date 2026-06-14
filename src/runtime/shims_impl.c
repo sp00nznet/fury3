@@ -402,6 +402,8 @@ void imp_PeekMessageA(void) {  /* (lpMsg, hwnd, min, max, removeFlag) -> have me
         MEM32(lpMsg + 8) = 0;  MEM32(lpMsg + 12) = 0;
         RET(1); STDRET(5); return;
     }
+    host_frame_throttle();     /* queue empty = one frame boundary; pace to ~60fps
+                                * so timeGetTime advances and the game's dt != 0 */
     RET(0);                    /* no message -> game renders a frame */
     STDRET(5);
 }
