@@ -48,8 +48,8 @@ void recomp_trace_enter(uint32_t va) {
     g_enter_idx++;
     /* Periodic loop probe: dump the ring every 200M entries to reveal a tight loop
      * the message pump never returns from (debug only). */
-    if (getenv("FURY3_LOOPDUMP") && (g_enter_idx % 200000000u) == 0)
-        recomp_dump_trace("periodic loop probe (200M entries)");
+    if (getenv("FURY3_LOOPDUMP") && (g_enter_idx % 20000000u) == 0)
+        recomp_dump_trace("periodic loop probe (20M entries)");
     /* Loop watchdog: an absurd number of entries without progress -> dump + bail. */
     if (g_enter_idx == 4000000000u) {
         recomp_dump_trace("loop watchdog (4B entries)");
