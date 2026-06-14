@@ -46,6 +46,10 @@ uint32_t g_enter_idx = 0;
 void recomp_trace_enter(uint32_t va) {
     g_enter_trace[g_enter_idx % RECOMP_ENTER_SIZE] = va;
     g_enter_idx++;
+    /* Periodic loop probe: dump the ring every 200M entries to reveal a tight loop
+     * the message pump never returns from (debug only). */
+    if (getenv("FURY3_LOOPDUMP") && (g_enter_idx % 200000000u) == 0)
+        recomp_dump_trace("periodic loop probe (200M entries)");
     /* Loop watchdog: an absurd number of entries without progress -> dump + bail. */
     if (g_enter_idx == 4000000000u) {
         recomp_dump_trace("loop watchdog (4B entries)");
@@ -379,7 +383,9 @@ void host_frame_throttle(void) {
     uint32_t now = host_millis();
     if (last) {
         uint32_t dt = now - last;
-        if (dt < 16) { Sleep(16 - dt); now = host_millis(); }
+        if (dt < 6) { Sleep(6 - dt); now = host_millis(); }   /* ~160fps cap: keeps dt>0
+                                                               * but lets per-frame-gated
+                                                               * level loading run faster */
     }
     last = now;
 }
@@ -395,7 +401,7 @@ static int is_input_msg(UINT m) {
 
 void host_present_tick(void) {
     { static int once=0; if(!once && g_hwnd){once=1; recomp_call_va(0x00425860u); fprintf(stderr,"[camp] forced sub_00425860 (hardcoded campaign init)\n");} }
-    { static int dumped=0; if(!dumped && host_millis()>15000){ dumped=1; recomp_dump_trace("steady-state @15s"); } }
+    { static int dumped=0; if(!dumped && host_millis()>50000){ dumped=1; recomp_dump_trace("steady-state @50s"); } }
     { static uint32_t lp=0; if(getenv("FURY3_DT") && (lp++%120)==0)
         fprintf(stderr,"[dt] ms=%u dword_4EB9D0=%d frametimer=%d\n",host_millis(),(int)MEM32(0x004EB9D0),(int)MEM32(0x004EB9D4)); }
     /* No real keyboard focus in headless testing: synthesize F2 (New Game, per
