@@ -431,30 +431,25 @@ void host_present_tick(void) {
      * consider the game's 320x200 work buffer at [0x4EBC48]. */
     static uint32_t pumps = 0;
     if ((pumps++ % 4) != 0) return;
-    if (getenv("FURY3_DUMP")) {   /* dump the game's 320x200 work buffer directly */
-        static uint32_t dn = 0;
-        if ((dn % 80) == 0) {
-            uint32_t wb = MEM32(0x004EBC48);
-            if (wb) { char path[80]; snprintf(path,sizeof(path),"build/frames/wb_%06u.bmp",host_millis()); host_dump_bmp(path, wb);
-                      fprintf(stderr,"[dump] wb=0x%08X @%ums\n", wb, host_millis()); }
-        }
-        dn++;
-    }
     uint32_t best = g_dib_buf, bestnz = 0;
-    uint32_t cands[12]; int nc = 0;
+    uint32_t cands[16]; int nc = 0;
     for (int i = 0; i < g_ndibs; i++) cands[nc++] = g_dibs[i];
-    if (MEM32(0x004EBC48)) cands[nc++] = MEM32(0x004EBC48);
+    static uint32_t recent[4] = {0,0,0,0};       /* [0x4EBC48] is reallocated per frame */
+    uint32_t wb = MEM32(0x004EBC48);
+    if (wb && wb != recent[0]) { recent[3]=recent[2]; recent[2]=recent[1]; recent[1]=recent[0]; recent[0]=wb; }
+    for (int r = 0; r < 4; r++) if (recent[r]) cands[nc++] = recent[r];
     for (int c = 0; c < nc; c++) {
         uint32_t nz = 0, b = cands[c];
         for (int i = 0; i < g_dib_w * g_dib_h; i += 16) if (MEM8(b + i)) nz++;
         if (nz > bestnz) { bestnz = nz; best = b; }
     }
     if (best) { g_dib_buf = best; host_blit();
-        if (getenv("FURY3_DUMP")) {
-            static uint32_t fn = 0;
-            if ((fn % 400) == 0) {     /* periodic snapshot of the active surface */
+        if (getenv("FURY3_DUMP")) {        /* capture each new peak-content frame + periodic */
+            static uint32_t peak = 0, fn = 0;
+            if (bestnz > peak + 200 || (fn % 60) == 0) {
+                if (bestnz > peak) peak = bestnz;
                 char path[80];
-                snprintf(path, sizeof(path), "build/frames/t%06u_%08X.bmp", host_millis(), best);
+                snprintf(path, sizeof(path), "build/frames/f%06u_nz%05u_%08X.bmp", host_millis(), bestnz, best);
                 host_dump_bmp(path, best);
             }
             fn++;
