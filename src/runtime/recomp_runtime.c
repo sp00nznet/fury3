@@ -495,6 +495,16 @@ void host_present_tick(void) {
                 snprintf(path, sizeof(path), "build/frames/vx%06u.bmp", host_millis());   /* 3D voxel render target */
                 host_dump_voxel(path, 0x0047BB70u);
             }
+            /* In flight (rmode==1) dump EVERY candidate buffer (not just brightest) so
+             * a dark canyon isn't hidden behind the static title art. */
+            if (MEM32(0x0053E860) == 1 && (fn % 30) == 0) {
+                for (int c = 0; c < nc; c++) {
+                    uint32_t nz = 0; for (int i = 0; i < g_dib_w*g_dib_h; i += 16) if (MEM8(cands[c]+i)) nz++;
+                    char path[96];
+                    snprintf(path, sizeof(path), "build/frames/fly%06u_c%d_nz%05u_%08X.bmp", host_millis(), c, nz, cands[c]);
+                    host_dump_bmp(path, cands[c]);
+                }
+            }
             fn++;
         }
     }
