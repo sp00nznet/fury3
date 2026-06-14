@@ -454,7 +454,12 @@ void host_present_tick(void) {
         static int new_game_started = 0;        /* latch: never re-fire F2 once New Game
                                                  * began (the flag is transient) */
         if (MEM32(0x00542464) != 0) new_game_started = 1;
-        WPARAM vk = (!new_game_started && host_millis() > 2500) ? VK_F2
+        /* Stop injecting once the flight loop is live (rmode [0x53E860]==1): the
+         * in-flight cheat-code reader (sub_43BFB0) spins forever on a key that
+         * keeps getting refilled, so a continuous Enter would freeze gameplay. */
+        int in_flight = (MEM32(0x0053E860) == 1);
+        WPARAM vk = in_flight ? 0
+                  : (!new_game_started && host_millis() > 2500) ? VK_F2
                   : (new_game_started ? VK_RETURN : 0);
         if (vk) {
             last_key = host_millis();
@@ -529,6 +534,14 @@ int host_peek_game_msg(uint32_t lpMsg, int remove) {
     MSG m;
     if (!g_hwnd || !PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE)) return 0;
     if (!is_input_msg(m.message)) return 0;          /* (drained above; be safe) */
+    /* In flight (rmode==1) the game's kbhit/getkey (dword_541F14) path drives the
+     * cheat-code reader (sub_43BFB0), whose getkey BLOCKS — and our injected-key
+     * backlog kept it spinning/blocking. Flight controls use a separate async path,
+     * so swallow buffered key input here while flying to keep gameplay running. */
+    if (MEM32(0x0053E860) == 1 && (m.message >= WM_KEYFIRST && m.message <= WM_KEYLAST)) {
+        PeekMessageA(&m, NULL, 0, 0, PM_REMOVE);      /* discard the key */
+        return 0;
+    }
     if (remove) { PeekMessageA(&m, NULL, 0, 0, PM_REMOVE); TranslateMessage(&m); }
     if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) g_quit = 1;
     if (lpMsg) {

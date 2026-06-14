@@ -186,6 +186,11 @@ void sub_0045250C(void) {   /* _fopen(name, mode) -> FILE* (our struct) or NULL 
  * (broken-in-lift) software helper sub_00451340 -> NaN across all FP math. The host
  * CPU has no FDIV bug, so report "clean" (0). This un-NaNs the 3D shade/lighting. */
 void sub_00454818(void) { RET(0); g_esp += 4; }
+/* In-flight cheat-code reader. Its kbhit (sub_446E90) returns garbage — the lifted
+ * `cmp [0x541F14],1; sbb eax,eax` reads a stale carry (lifter doesn't publish CF
+ * from cmp) — so the read loop spins/blocks and freezes flight. It only scans for
+ * cheat codes (no rendering/gameplay), so no-op it. cdecl, no args. */
+void sub_0043BFB0(void) { g_esp += 4; }
 void sub_004508F0(void) {   /* _fclose(stream) */
     uint32_t h = host_stream_handle(MEM32(g_esp + 4));
     if (h) host_file_close(h);

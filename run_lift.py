@@ -58,6 +58,13 @@ HOST_SHIM = {
                  #   mis-detects the bug -> _adjust_fdiv (0x5433B0) gets set -> every FP
                  #   divide routes through the (broken) software helper sub_00451340 ->
                  #   NaN across all FP math (shade ramp, lighting). Force "no bug" (RET 0).
+    0x0043BFB0,  # in-flight cheat-code reader (sub_401041 in the flight loop). It does
+                 #   `if(kbhit()) while(1){ getkey(); ...match cheat...; if(!kbhit()) return; }`.
+                 #   kbhit (sub_446E90) returns garbage because the lifter doesn't publish
+                 #   CF from `cmp` (the `cmp;sbb eax,eax` idiom), so the loop spins/blocks
+                 #   and freezes flight. It only reads cheat codes (no rendering/gameplay),
+                 #   so shim it to a no-op. (Proper fix: unify the lifter's flag model so
+                 #   cmp publishes CF without regressing other carry code.)
 }
 FPU_CMP = {'EQ':'==','NE':'!=','B':'<','BE':'<=','A':'>','AE':'>=',
            'L':'<','LE':'<=','G':'>','GE':'>='}
