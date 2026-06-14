@@ -215,6 +215,19 @@ void sub_0045235E(void) {   /* _filbuf(stream) -> next byte or EOF (getc fallthr
     host_stream_set_eof(s, c < 0);
     RET((uint32_t)c); g_esp += 4;
 }
+/* ungetc(c, stream) -- sub_004522CA. The game hand-inlines getc and then calls
+ * ungetc to push one char back (e.g. the ';' peek in the enemy/level parsers).
+ * Our getc path goes through host_file_getc/_filbuf (real ReadFile, advancing the
+ * OS file position) and never fills the MSVC FILE buffer, so the lifted ungetc --
+ * which pushes into that unused buffer -- is incoherent and faults. Mirror the
+ * host layer instead: seek the real stream back one byte. */
+void sub_004522CA(void) {
+    int ch = (int)MEM32(g_esp + 4);
+    uint32_t h = host_stream_handle(MEM32(g_esp + 8));
+    if (ch != -1 && h) { host_file_seek(h, -1, 1 /*SEEK_CUR*/); host_stream_set_eof(MEM32(g_esp + 8), 0); }
+    RET(ch == -1 ? 0xFFFFFFFFu : (uint32_t)(ch & 0xFF));
+    g_esp += 4;          /* pop dummy ret only (cdecl: caller cleans args) */
+}
 void sub_00452259(void) {   /* _fgets(buf, n, stream) -> buf or NULL */
     uint32_t buf = MEM32(g_esp + 4), n = MEM32(g_esp + 8), h = host_stream_handle(MEM32(g_esp + 12));
     if (!h || n == 0) { RET(0); g_esp += 4; return; }

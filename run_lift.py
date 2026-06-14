@@ -41,6 +41,9 @@ HOST_SHIM = {
     0x004525BA,  # _fseek
     0x004529F0,  # _ftell
     0x0045235E,  # _filbuf (buffered getc)
+    0x004522CA,  # ungetc (lifted ungetc + host getc/_filbuf are incoherent: host I/O
+                 #         advances the real fpos, lifted ungetc pushes into an unused
+                 #         MSVC buffer -> shim it to a host seek(-1) pushback)
     0x0045223E,  # fscanf -> host scanf (lifted scanf core bypasses our _filbuf)
     0x00452259,  # _fgets
     0x0045249E,  # _fprintf

@@ -376,6 +376,7 @@ static int is_input_msg(UINT m) {
 }
 
 void host_present_tick(void) {
+    { static int once=0; if(!once && g_hwnd){once=1; recomp_call_va(0x00425860u); fprintf(stderr,"[camp] forced sub_00425860 (hardcoded campaign init)\n");} }
     /* No real keyboard focus in headless testing: synthesize F2 (New Game, per
      * the Quick-Help dialog) / Enter periodically. Posted to the real queue so
      * host_peek_game_msg() hands them to the game's own input loop. */
@@ -409,7 +410,18 @@ void host_present_tick(void) {
         for (int i = 0; i < g_dib_w * g_dib_h; i += 16) if (MEM8(b + i)) nz++;
         if (nz > bestnz) { bestnz = nz; best = b; }
     }
-    if (best) { g_dib_buf = best; host_blit(); }
+    if (best) { g_dib_buf = best; host_blit();
+        if (getenv("FURY3_DUMP")) {
+            static uint32_t fn = 0; char path[80];
+            if ((fn % 200) == 0) {   /* periodic snapshot of EVERY surface */
+                for (int c = 0; c < nc; c++) {
+                    snprintf(path, sizeof(path), "build/frames/t%05u_c%d_%08X.bmp", fn, c, cands[c]);
+                    host_dump_bmp(path, cands[c]);
+                }
+            }
+            fn++;
+        }
+    }
 }
 
 /* Dispatch all non-input window messages (paint/close/move/timer) to the real
