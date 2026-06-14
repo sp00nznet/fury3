@@ -62,10 +62,16 @@ extern void imp_GetVersion(void);  /* KERNEL32.dll!GetVersion - hand-written in 
 extern void imp_GlobalMemoryStatus(void);  /* KERNEL32.dll!GlobalMemoryStatus - hand-written in shims_impl.c */
 extern void imp_LoadLibraryA(void);  /* KERNEL32.dll!LoadLibraryA - hand-written in shims_impl.c */
 extern void imp_GetProcAddress(void);  /* KERNEL32.dll!GetProcAddress - hand-written in shims_impl.c */
-/* KERNEL32.dll!CreateThread  (6 args) */
-static void imp_CreateThread(void) { IMPORT_STUB("CreateThread"); RET(1); STDRET(6); }
-/* KERNEL32.dll!SetThreadPriority  (2 args) */
-static void imp_SetThreadPriority(void) { IMPORT_STUB("SetThreadPriority"); RET(1); STDRET(2); }
+/* KERNEL32.dll!CreateThread  (6 args). Return a distinct fake thread handle (not
+ * 1) so SetThreadPriority can tell a thread handle apart from the GetCurrentProcess
+ * pseudo-handle (1) below. We don't actually spawn the thread. */
+static void imp_CreateThread(void) { IMPORT_STUB("CreateThread"); RET(0x00010000u); STDRET(6); }
+/* KERNEL32.dll!SetThreadPriority  (2 args). The game does a sanity check: it calls
+ * SetThreadPriority(GetCurrentProcess(), 1) and EXPECTS it to FAIL (you can't set a
+ * thread priority on a process handle) — if it "succeeds" it aborts with
+ * "Cannot raise my priority! Bool!". So fail for the process pseudo-handle (1),
+ * succeed for real thread handles. */
+static void imp_SetThreadPriority(void) { uint32_t h = MEM32(g_esp + 4); IMPORT_STUB("SetThreadPriority"); RET(h == 1u ? 0u : 1u); STDRET(2); }
 /* KERNEL32.dll!GetCurrentProcess  (0 args) */
 static void imp_GetCurrentProcess(void) { IMPORT_STUB("GetCurrentProcess"); RET(1); STDRET(0); }
 /* KERNEL32.dll!LoadModule  (2 args) */

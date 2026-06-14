@@ -378,6 +378,11 @@ void host_dump_voxel(const char* path, uint32_t table) {
 /* Blit the 8-bit DIB to the window, scaled to the client area. */
 void host_blit(void) {
     if (!g_hwnd || !g_dib_buf) return;
+    host_frame_throttle();   /* the true per-frame present: every render loop blits,
+                              * even those that never pump messages (enemy-intro,
+                              * fly-in, flight) — keeps the game's timeGetTime-derived
+                              * dt non-zero so time-gated while(1) loops progress. */
+    { static uint32_t bc=0; if(getenv("FURY3_FLY") && (bc++%200)==0) fprintf(stderr,"[blit] #%u @%ums dt=%d\n",bc,host_millis(),(int)MEM32(0x004EB9D0)); }
     struct { BITMAPINFOHEADER h; RGBQUAD pal[256]; } bi;
     memset(&bi, 0, sizeof(bi));
     bi.h.biSize = sizeof(BITMAPINFOHEADER);
@@ -427,6 +432,12 @@ static int is_input_msg(UINT m) {
 }
 
 void host_present_tick(void) {
+    host_frame_throttle();     /* present = reliable per-frame boundary for ALL render
+                                * loops (briefing, enemy-intro, flight) — many of them
+                                * never hit the PeekMessage shim, so without this their
+                                * frames run sub-millisecond and the game's dt
+                                * (timeGetTime delta / 18) rounds to 0, freezing every
+                                * time-gated `while(1)` (e.g. sub_446F50's v18). */
     { static int once=0; if(!once && g_hwnd){once=1; recomp_call_va(0x00425860u); fprintf(stderr,"[camp] forced sub_00425860 (hardcoded campaign init)\n");} }
     { static int dumped=0; if(!dumped && host_millis()>50000){ dumped=1; recomp_dump_trace("steady-state @50s"); } }
     { static uint32_t lp=0; if(getenv("FURY3_DT") && (lp++%120)==0)
@@ -821,10 +832,14 @@ static void dump_state(void) {
     }
 }
 static LONG WINAPI veh(EXCEPTION_POINTERS* ep) {
-    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
+    DWORD code = ep->ExceptionRecord->ExceptionCode;
+    /* Ignore non-fatal C++/debug/control exceptions the CRT raises and handles. */
+    if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_STACK_OVERFLOW &&
+        code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_INT_DIVIDE_BY_ZERO &&
+        code != EXCEPTION_PRIV_INSTRUCTION && code != 0xC0000409 /*fast-fail*/)
         return EXCEPTION_CONTINUE_SEARCH;
-    fprintf(stderr, "\n=== Access Violation at %p ===\n",
-            (void*)ep->ExceptionRecord->ExceptionAddress);
+    fprintf(stderr, "\n=== EXCEPTION 0x%08lX at %p (g_cur_func=0x%08X) ===\n",
+            (unsigned long)code, (void*)ep->ExceptionRecord->ExceptionAddress, g_cur_func);
     if (ep->ExceptionRecord->NumberParameters >= 2)
         fprintf(stderr, "  %s 0x%p\n",
                 ep->ExceptionRecord->ExceptionInformation[0] ? "write to" : "read from",
@@ -832,6 +847,7 @@ static LONG WINAPI veh(EXCEPTION_POINTERS* ep) {
     fprintf(stderr, "  current function: 0x%08X\n", g_cur_func);
     dump_state();
     recomp_dump_trace("access violation");
+    fflush(stderr); fflush(stdout);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -928,6 +944,26 @@ static int setup(const char* exe) {
     return 1;
 }
 
+/* Watchdog (enabled via FURY3_FLY): sample the runtime's progress to a raw file
+ * every 500ms. Uses WriteFile (not stdio) so it keeps reporting even if the main
+ * thread dies or hangs while holding the C stdio lock — which is how we localised
+ * the flight-launch crash. Logs the current function plus a few flight-state words
+ * (render mode, frame dt, ship Z) so menu/briefing/fly-in/flight are tellable
+ * apart from the trace alone. */
+static DWORD WINAPI watchdog_thread(LPVOID p) {
+    (void)p;
+    HANDLE wf = CreateFileA("build/watchdog.log", GENERIC_WRITE, FILE_SHARE_READ,
+                            NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    for (;;) {
+        Sleep(500);
+        char line[128]; DWORD wn;
+        int n = snprintf(line, sizeof(line), "%ums cur=0x%08X rmode[53E860]=%d dt[4EB9D0]=%d ship_z[4EBBD0]=%d\n",
+                         host_millis(), g_cur_func, (int)MEM32(0x0053E860), (int)MEM32(0x004EB9D0), (int)MEM32(0x004EBBD0));
+        if (wf != INVALID_HANDLE_VALUE) { WriteFile(wf, line, n, &wn, NULL); FlushFileBuffers(wf); }
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     printf("=== Fury3 Static Recompilation - runtime ===\n");
     if (argc < 2) {
@@ -943,6 +979,7 @@ int main(int argc, char** argv) {
     if (!setup(argv[1])) return 1;
     printf("[*] runtime initialized.\n");
 
+    if (getenv("FURY3_FLY")) CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
     int run = (argc > 2 && strcmp(argv[2], "--run") == 0);
     if (run) {
         printf("[*] calling entry point sub_00453081 ...\n\n");
