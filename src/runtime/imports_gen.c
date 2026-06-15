@@ -62,16 +62,10 @@ extern void imp_GetVersion(void);  /* KERNEL32.dll!GetVersion - hand-written in 
 extern void imp_GlobalMemoryStatus(void);  /* KERNEL32.dll!GlobalMemoryStatus - hand-written in shims_impl.c */
 extern void imp_LoadLibraryA(void);  /* KERNEL32.dll!LoadLibraryA - hand-written in shims_impl.c */
 extern void imp_GetProcAddress(void);  /* KERNEL32.dll!GetProcAddress - hand-written in shims_impl.c */
-/* KERNEL32.dll!CreateThread  (6 args). Return a distinct fake thread handle (not
- * 1) so SetThreadPriority can tell a thread handle apart from the GetCurrentProcess
- * pseudo-handle (1) below. We don't actually spawn the thread. */
-static void imp_CreateThread(void) { IMPORT_STUB("CreateThread"); RET(0x00010000u); STDRET(6); }
-/* KERNEL32.dll!SetThreadPriority  (2 args). The game does a sanity check: it calls
- * SetThreadPriority(GetCurrentProcess(), 1) and EXPECTS it to FAIL (you can't set a
- * thread priority on a process handle) — if it "succeeds" it aborts with
- * "Cannot raise my priority! Bool!". So fail for the process pseudo-handle (1),
- * succeed for real thread handles. */
-static void imp_SetThreadPriority(void) { uint32_t h = MEM32(g_esp + 4); IMPORT_STUB("SetThreadPriority"); RET(h == 1u ? 0u : 1u); STDRET(2); }
+/* KERNEL32.dll!CreateThread  (6 args) */
+static void imp_CreateThread(void) { IMPORT_STUB("CreateThread"); RET(1); STDRET(6); }
+/* KERNEL32.dll!SetThreadPriority  (2 args) */
+static void imp_SetThreadPriority(void) { IMPORT_STUB("SetThreadPriority"); RET(1); STDRET(2); }
 /* KERNEL32.dll!GetCurrentProcess  (0 args) */
 static void imp_GetCurrentProcess(void) { IMPORT_STUB("GetCurrentProcess"); RET(1); STDRET(0); }
 /* KERNEL32.dll!LoadModule  (2 args) */
@@ -252,28 +246,9 @@ static void imp_CheckMenuItem(void) { IMPORT_STUB("CheckMenuItem"); RET(0); STDR
 static void imp_waveOutOpen(void) { IMPORT_STUB("waveOutOpen"); RET(0); STDRET(7); }
 /* WINMM.dll!mciGetErrorStringA  (3 args) */
 static void imp_mciGetErrorStringA(void) { IMPORT_STUB("mciGetErrorStringA"); RET(0); STDRET(3); }
-/* WINMM.dll!mciSendStringA  (4 args). No real MCI/video, but the briefing/cutscene
- * code polls "status <dev> mode" and waits for "stopped"; if the return buffer is
- * never written it spins forever. Report every clip as already stopped so the
- * briefing advances. (Generated file -- mirror any change in the generator.) */
-static void imp_mciSendStringA(void) {
-    uint32_t cmd = ARG(0), ret = ARG(1), cch = ARG(2);
-    char c[256]; uint32_t i = 0;
-    if (cmd) while (i < sizeof(c) - 1 && MEM8(cmd + i)) { c[i] = (char)MEM8(cmd + i); i++; }
-    c[i] = 0;
-    for (char* p = c; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;   /* tolower */
-    fprintf(stderr, "[mci] %s\n", c);
-    if (ret && cch && strstr(c, "status")) {
-        const char* st = "stopped";                /* claim playback finished */
-        uint32_t n = 0; while (st[n] && n + 1 < cch) { MEM8(ret + n) = (uint8_t)st[n]; n++; }
-        MEM8(ret + n) = 0;
-    } else if (ret && cch) {
-        MEM8(ret) = 0;
-    }
-    RET(0); STDRET(4);
-}
-/* WINMM.dll!joyGetNumDevs  (0 args) */
-static void imp_joyGetNumDevs(void) { IMPORT_STUB("joyGetNumDevs"); RET(0); STDRET(0); }
+/* WINMM.dll!mciSendStringA  (4 args) */
+static void imp_mciSendStringA(void) { IMPORT_STUB("mciSendStringA"); RET(0); STDRET(4); }
+extern void imp_joyGetNumDevs(void);  /* WINMM.dll!joyGetNumDevs - hand-written in shims_impl.c */
 /* WINMM.dll!waveOutReset  (1 args) */
 static void imp_waveOutReset(void) { IMPORT_STUB("waveOutReset"); RET(0); STDRET(1); }
 /* WINMM.dll!waveOutUnprepareHeader  (3 args) */
@@ -291,10 +266,8 @@ static void imp_waveOutPrepareHeader(void) { IMPORT_STUB("waveOutPrepareHeader")
 extern void imp_timeGetTime(void);  /* WINMM.dll!timeGetTime - hand-written in shims_impl.c */
 extern void imp_timeEndPeriod(void);  /* WINMM.dll!timeEndPeriod - hand-written in shims_impl.c */
 extern void imp_timeBeginPeriod(void);  /* WINMM.dll!timeBeginPeriod - hand-written in shims_impl.c */
-/* WINMM.dll!joyGetPos  (2 args) */
-static void imp_joyGetPos(void) { IMPORT_STUB("joyGetPos"); RET(0); STDRET(2); }
-/* WINMM.dll!joyGetDevCapsA  (3 args) */
-static void imp_joyGetDevCapsA(void) { IMPORT_STUB("joyGetDevCapsA"); RET(0); STDRET(3); }
+extern void imp_joyGetPos(void);  /* WINMM.dll!joyGetPos - hand-written in shims_impl.c */
+extern void imp_joyGetDevCapsA(void);  /* WINMM.dll!joyGetDevCapsA - hand-written in shims_impl.c */
 /* comdlg32.dll!GetSaveFileNameA  (1 args) */
 static void imp_GetSaveFileNameA(void) { IMPORT_STUB("GetSaveFileNameA"); RET(0); STDRET(1); }
 /* comdlg32.dll!CommDlgExtendedError  (0 args) */

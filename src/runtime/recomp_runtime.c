@@ -160,6 +160,27 @@ uint32_t host_hires_ms(void) {
     return t - base;   /* ms since first call, 1ms resolution, small range like host_millis */
 }
 
+/* ---- Joystick passthrough to the real WINMM API (flight controls) ----
+ * Fury3 polls joyGetPos for analog stick (X=roll, Y=pitch, Z=throttle) + buttons.
+ * Forward to the host's real joystick so a physical stick/gamepad just works. */
+uint32_t host_joy_getnumdevs(void) {
+    /* joyGetNumDevs() reports supported PORTS (usually 16) regardless of what's
+     * plugged in; Fury3 treats a non-zero count as "a joystick is present" and
+     * tries to use it. Report the number of CONNECTED sticks (probe joyGetPos) so
+     * that with none plugged in we return 0 and the game falls back to keyboard. */
+    UINT ports = joyGetNumDevs(); JOYINFO ji; UINT connected = 0;
+    for (UINT i = 0; i < ports; i++) if (joyGetPos(i, &ji) == JOYERR_NOERROR) connected++;
+    return connected;
+}
+uint32_t host_joy_getpos(uint32_t id, uint32_t *x, uint32_t *y, uint32_t *z, uint32_t *btn) {
+    JOYINFO ji; MMRESULT r = joyGetPos(id, &ji);
+    if (r == JOYERR_NOERROR) { *x = ji.wXpos; *y = ji.wYpos; *z = ji.wZpos; *btn = ji.wButtons; }
+    return (uint32_t)r;
+}
+uint32_t host_joy_getdevcaps(uint32_t id, void *caps, uint32_t cb) {
+    return (uint32_t)joyGetDevCapsA(id, (LPJOYCAPSA)caps, cb);
+}
+
 /* ============================================================
  * Display: a real Win32 window + an 8-bit DIB the game renders into.
  *

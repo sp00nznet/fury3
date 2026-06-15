@@ -492,6 +492,24 @@ void imp_MessageBoxA(void) {   /* (hWnd, lpText, lpCaption, uType) */
 
 /* ---- timing: must actually advance or the game's wait loops spin forever ---- */
 void imp_timeGetTime(void)    { extern uint32_t host_hires_ms(void); RET(host_hires_ms()); STDRET(0); }
+/* ---- Joystick: forward to the host's real WINMM joystick (flight controls) ---- */
+void imp_joyGetNumDevs(void) { extern uint32_t host_joy_getnumdevs(void); RET(host_joy_getnumdevs()); STDRET(0); }
+void imp_joyGetPos(void) {     /* (uJoyID, LPJOYINFO) -> JOYINFO{wXpos,wYpos,wZpos,wButtons} */
+    extern uint32_t host_joy_getpos(uint32_t,uint32_t*,uint32_t*,uint32_t*,uint32_t*);
+    uint32_t id = ARG(0), p = ARG(1), x=0,y=0,z=0,b=0;
+    uint32_t r = host_joy_getpos(id, &x,&y,&z,&b);
+    if (r == 0 && p) { MEM32(p+0)=x; MEM32(p+4)=y; MEM32(p+8)=z; MEM32(p+12)=b; }
+    RET(r); STDRET(2);
+}
+void imp_joyGetDevCapsA(void) {  /* (uJoyID, LPJOYCAPSA, cbjc) */
+    extern uint32_t host_joy_getdevcaps(uint32_t,void*,uint32_t);
+    uint32_t id = ARG(0), p = ARG(1), cb = ARG(2);
+    unsigned char caps[512];
+    if (cb > sizeof(caps)) cb = sizeof(caps);
+    uint32_t r = host_joy_getdevcaps(id, caps, cb);
+    if (r == 0 && p) for (uint32_t i = 0; i < cb; i++) MEM8(p+i) = caps[i];
+    RET(r); STDRET(3);
+}
 void imp_timeBeginPeriod(void){ RET(0); STDRET(1); }
 void imp_timeEndPeriod(void)  { RET(0); STDRET(1); }
 

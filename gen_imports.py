@@ -74,6 +74,9 @@ MANUAL = {
  # front-end input: accelerator keys (F2=New Game etc.) -> WM_COMMAND; modal info dialogs;
  # DispatchMessageA must reach the game's WndProc (some loops poll a WndProc-set flag)
  'TranslateAcceleratorA','LoadAcceleratorsA','DialogBoxParamA','DispatchMessageA',
+ # joystick: pass through to the real WINMM joystick API so a physical stick /
+ # gamepad works (flight controls). Hand-written in shims_impl.c.
+ 'joyGetNumDevs','joyGetPos','joyGetDevCapsA',
 }
 
 # Shims that should return a non-zero "success/handle" default so early init code
