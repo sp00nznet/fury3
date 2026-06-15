@@ -524,6 +524,29 @@ void host_present_tick(void) {
             }
             fn++;
         }
+        /* FURY3_SHOTS: dump every candidate buffer ~every 3s in ANY state, tagged
+         * with render-mode + ms, so a representative frame per state (menu, briefing,
+         * enemy-intro, fly-in, flight) can be picked for the README. */
+        if (getenv("FURY3_SHOTS")) {
+            extern void host_dump_voxel(const char*,uint32_t);
+            static uint32_t last_shot = 0;
+            if (host_millis() - last_shot >= 3000) {
+                last_shot = host_millis();
+                int rmode = (int)MEM32(0x0053E860);
+                char path[112];
+                /* The 3D rasterizer (briefing/enemy-intro/fly-in/canyon) renders to the
+                 * row-major target 0x47BB70 -- capture it the voxel-aware way. */
+                snprintf(path, sizeof(path), "build/frames/shot_%06ums_r%d_VOXEL.bmp", host_millis(), rmode);
+                host_dump_voxel(path, 0x0047BB70u);
+                for (int c = 0; c < nc; c++) {
+                    uint32_t nz = 0; for (int i = 0; i < g_dib_w*g_dib_h; i += 16) if (MEM8(cands[c]+i)) nz++;
+                    if (nz < 200) continue;            /* skip near-empty buffers */
+                    snprintf(path, sizeof(path), "build/frames/shot_%06ums_r%d_c%d_nz%05u_%08X.bmp",
+                             host_millis(), rmode, c, nz, cands[c]);
+                    host_dump_bmp(path, cands[c]);
+                }
+            }
+        }
     }
 }
 

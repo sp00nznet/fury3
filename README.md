@@ -22,6 +22,27 @@ program you can compile and run on Windows 11, Linux, or a Raspberry Pi.
 
 ---
 
+## It runs — from title to flying the canyon
+
+The recompiled binary boots straight through Microsoft's original front-end and into
+the mission. These are captured live from the recompiled `FURY3.EXE` (no emulator):
+
+| New Game / title | Mission briefing | Enemy tactical intros |
+|:---:|:---:|:---:|
+| ![Title screen](docs/screenshots/1-menu.png) | ![Mission briefing](docs/screenshots/2-briefing.png) | ![Enemy tactical intro](docs/screenshots/3-enemy-intros.png) |
+| The animated *Microsoft Fury³* title. | The 3D briefing — starfield, the rotating Bion sphere, story crawl. | Per-enemy tactical briefings with the live 3D scene. |
+
+| Fly-in | Flying the canyon |
+|:---:|:---:|
+| ![Fly-in to the canyon](docs/screenshots/4-flyin.png) | ![Flying the canyon](docs/screenshots/5-canyon-flight.png) |
+| The approach into the level — the voxel landscape. | Live flight: textured terrain, water, and the full HUD (objective, distance, weapon, sector, shield bar, radar). |
+
+The full pipeline runs natively: **boot → title → New Game → 3D briefing → enemy
+tactical intros → fly-in → flying the canyon**, all rendered through the original
+voxel/span rasterizer with shading, textures and HUD.
+
+---
+
 ## Why Fury³?
 
 Fury³ was Microsoft's flagship game for the Windows 95 era — a six-degrees-of-freedom
