@@ -198,7 +198,12 @@ def _recover_missing_funcs(code_data, cs, ce, ida_fns):
         o = va - cs
         return code_data[o:o+n] if 0 <= o < len(code_data) else b''
 
-    # Pass 1: seed set = uncovered direct jmp/call targets from known bodies.
+    # Pass 1: seed set = uncovered direct jmp/call targets from known bodies,
+    # PLUS code-address immediates (function pointers assigned via `mov [mem], imm`
+    # / `push imm` -- e.g. the span-renderer callbacks stored to dword_4EBD28 like
+    # sub_406FDA, which IDA missed and which have no direct call). The recursive
+    # decode in Pass 2 validates each seed, so a stray data immediate that happens
+    # to look like a code address just decodes to dead (never-called) code.
     seeds = set()
     for ea, end in fns:
         for ins in md.disasm(slice_at(ea, end-ea), ea):
@@ -206,6 +211,11 @@ def _recover_missing_funcs(code_data, cs, ce, ida_fns):
                 t = imm_of(ins)
                 if t is not None and cs <= t < ce and t not in entries and not covered(t):
                     seeds.add(t)
+            for op in (ins.operands or []):
+                if op.type == X86_OP_IMM:
+                    t = op.imm & 0xFFFFFFFF
+                    if cs <= t < ce and t not in entries and not covered(t):
+                        seeds.add(t)
 
     # Pass 2: recursively recover each seed (+ targets it reaches) to a fixpoint.
     recovered = {}

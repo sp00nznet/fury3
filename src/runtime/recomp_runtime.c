@@ -861,8 +861,12 @@ static LONG WINAPI veh(EXCEPTION_POINTERS* ep) {
         code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_INT_DIVIDE_BY_ZERO &&
         code != EXCEPTION_PRIV_INSTRUCTION && code != 0xC0000409 /*fast-fail*/)
         return EXCEPTION_CONTINUE_SEARCH;
-    fprintf(stderr, "\n=== EXCEPTION 0x%08lX at %p (g_cur_func=0x%08X) ===\n",
-            (unsigned long)code, (void*)ep->ExceptionRecord->ExceptionAddress, g_cur_func);
+    { uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
+      uintptr_t ea = (uintptr_t)ep->ExceptionRecord->ExceptionAddress;
+      fprintf(stderr, "\n=== EXCEPTION 0x%08lX at %p (g_cur_func=0x%08X) ===\n",
+              (unsigned long)code, (void*)ea, g_cur_func);
+      fprintf(stderr, "  module base=%p, addr2line target=0x%zX (run: addr2line -fe build/fury3_dbg.exe 0x%zX)\n",
+              (void*)base, (size_t)(ea - base + 0x70000000ull), (size_t)(ea - base + 0x70000000ull)); }
     if (ep->ExceptionRecord->NumberParameters >= 2)
         fprintf(stderr, "  %s 0x%p\n",
                 ep->ExceptionRecord->ExceptionInformation[0] ? "write to" : "read from",
