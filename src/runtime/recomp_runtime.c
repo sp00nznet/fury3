@@ -464,11 +464,13 @@ void host_present_tick(void) {
         static int new_game_started = 0;        /* latch: never re-fire F2 once New Game
                                                  * began (the flag is transient) */
         if (MEM32(0x00542464) != 0) new_game_started = 1;
-        /* Stop injecting once the flight loop is live (rmode [0x53E860]==1): the
-         * in-flight cheat-code reader (sub_43BFB0) spins forever on a key that
-         * keeps getting refilled, so a continuous Enter would freeze gameplay. */
-        int in_flight = (MEM32(0x0053E860) == 1);
-        WPARAM vk = in_flight ? 0
+        /* Only inject at the menu (rmode [0x53E860]==0). Once a mission is loading
+         * (rmode==2: briefing/enemy-intro/fly-in) it auto-advances on its own timers,
+         * and a stray injected Enter reaches the menu handler (sub_44E540) and can
+         * open a modal pump -> intermittent freeze. In flight (rmode==1) a continuous
+         * Enter feeds the cheat-code reader. So inject F2/Enter only in the menu. */
+        int rmode = (int)MEM32(0x0053E860);
+        WPARAM vk = (rmode != 0) ? 0
                   : (!new_game_started && host_millis() > 2500) ? VK_F2
                   : (new_game_started ? VK_RETURN : 0);
         if (vk) {
