@@ -546,14 +546,10 @@ int host_peek_game_msg(uint32_t lpMsg, int remove) {
     MSG m;
     if (!g_hwnd || !PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE)) return 0;
     if (!is_input_msg(m.message)) return 0;          /* (drained above; be safe) */
-    /* In flight (rmode==1) the game's kbhit/getkey (dword_541F14) path drives the
-     * cheat-code reader (sub_43BFB0), whose getkey BLOCKS — and our injected-key
-     * backlog kept it spinning/blocking. Flight controls use a separate async path,
-     * so swallow buffered key input here while flying to keep gameplay running. */
-    if (MEM32(0x0053E860) == 1 && (m.message >= WM_KEYFIRST && m.message <= WM_KEYLAST)) {
-        PeekMessageA(&m, NULL, 0, 0, PM_REMOVE);      /* discard the key */
-        return 0;
-    }
+    /* Real keyboard/mouse input is delivered to the game in ALL states, including
+     * flight — that's how flight controls work interactively. (The in-flight
+     * cheat-code reader sub_43BFB0 that used to hang on key input is now a no-op
+     * HOST_SHIM, so keys are safe to deliver while flying.) */
     if (remove) { PeekMessageA(&m, NULL, 0, 0, PM_REMOVE); TranslateMessage(&m); }
     if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) g_quit = 1;
     if (lpMsg) {
