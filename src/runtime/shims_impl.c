@@ -13,6 +13,7 @@
 #include "recomp_types.h"
 #include "imports.h"
 #include <string.h>
+#include <math.h>
 #include <stdlib.h>
 
 /* ---- versions / locale ---- */
@@ -191,6 +192,14 @@ void sub_00454818(void) { RET(0); g_esp += 4; }
  * from cmp) — so the read loop spins/blocks and freezes flight. It only scans for
  * cheat codes (no rendering/gameplay), so no-op it. cdecl, no args. */
 void sub_0043BFB0(void) { g_esp += 4; }
+/* CRT x87 transcendental intrinsics — args arrive on the x87 stack (g_st[0]=st0),
+ * result returns on st0. The lifted x87 dispatcher (__trandisp1) miscomputes a
+ * table index and crashes, so compute with C math.h instead. cdecl, no int args. */
+void sub_00452BCA(void) { g_st[0] = asin(g_st[0]); g_esp += 4; }   /* __CIasin */
+void sub_00452BD4(void) { g_st[0] = acos(g_st[0]); g_esp += 4; }   /* __CIacos */
+void sub_00452BE2(void) {                                          /* __CIatan2(y,x): st1=y, st0=x */
+    double x = fp_pop(); double y = fp_pop(); fp_push(atan2(y, x)); g_esp += 4;
+}
 void sub_004508F0(void) {   /* _fclose(stream) */
     uint32_t h = host_stream_handle(MEM32(g_esp + 4));
     if (h) host_file_close(h);
@@ -482,11 +491,7 @@ void imp_MessageBoxA(void) {   /* (hWnd, lpText, lpCaption, uType) */
 }
 
 /* ---- timing: must actually advance or the game's wait loops spin forever ---- */
-void imp_timeGetTime(void)    {
-    static uint32_t c = 0; uint32_t t = host_millis();
-    if ((c++ % 20000000u) == 0) fprintf(stderr, "[timeGetTime] call %u -> %u ms\n", c, t);
-    RET(t); STDRET(0);
-}
+void imp_timeGetTime(void)    { extern uint32_t host_hires_ms(void); RET(host_hires_ms()); STDRET(0); }
 void imp_timeBeginPeriod(void){ RET(0); STDRET(1); }
 void imp_timeEndPeriod(void)  { RET(0); STDRET(1); }
 

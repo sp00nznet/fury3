@@ -149,6 +149,16 @@ uint32_t host_calloc(uint32_t num, uint32_t sz) {
 /* Milliseconds since runtime start (for timeGetTime/GetTickCount shims). */
 static DWORD g_start_tick = 0;
 uint32_t host_millis(void) { return (uint32_t)(GetTickCount() - g_start_tick); }
+/* High-resolution ms for the game's timer (imp_timeGetTime). GetTickCount has ~15ms
+ * granularity, so the game's frames (throttled to ~6ms) land in the same tick and
+ * its dt = (timeGetTime delta * 1179.648)/18 rounds to 0, freezing time-gated loops.
+ * timeGetTime() is 1ms with timeBeginPeriod(1) (set in main), so dt stays non-zero. */
+uint32_t host_hires_ms(void) {
+    static uint32_t base = 0; static int init = 0;
+    uint32_t t = (uint32_t)timeGetTime();
+    if (!init) { base = t; init = 1; }
+    return t - base;   /* ms since first call, 1ms resolution, small range like host_millis */
+}
 
 /* ============================================================
  * Display: a real Win32 window + an 8-bit DIB the game renders into.

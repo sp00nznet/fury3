@@ -58,6 +58,11 @@ HOST_SHIM = {
                  #   mis-detects the bug -> _adjust_fdiv (0x5433B0) gets set -> every FP
                  #   divide routes through the (broken) software helper sub_00451340 ->
                  #   NaN across all FP math (shade ramp, lighting). Force "no bug" (RET 0).
+    0x00452BCA,  # __CIasin  } CRT x87 transcendental intrinsics. The lifted x87
+    0x00452BD4,  # __CIacos  } dispatcher chain (_cintrindisp1 -> __trandisp1) computes
+    0x00452BE2,  # __CIatan2 } a bad (negative) table index -> write to ~0xFFFFFFxx crash
+                 #   in the per-enemy briefing (model angles). Shim with C math.h: args
+                 #   on the x87 stack (st0[, st1]), result back on st0.
     0x0043BFB0,  # in-flight cheat-code reader (sub_401041 in the flight loop). It does
                  #   `if(kbhit()) while(1){ getkey(); ...match cheat...; if(!kbhit()) return; }`.
                  #   kbhit (sub_446E90) returns garbage because the lifter doesn't publish
@@ -65,6 +70,16 @@ HOST_SHIM = {
                  #   and freezes flight. It only reads cheat codes (no rendering/gameplay),
                  #   so shim it to a no-op. (Proper fix: unify the lifter's flag model so
                  #   cmp publishes CF without regressing other carry code.)
+}
+
+# Function entries that overlap an existing function body (so the normal recovery's
+# covered() check skips them) but are reached as their own dispatchable target via an
+# indirect tail-call (RECOMP_ITAIL) -> would be "unresolved" at runtime. Forced in.
+#   0x452BCF: the shared `jmp _cintrindisp1` tail inside __CIasin (0x452BCA); the
+#             overlapping CRT FPU intrinsics __CIacos/__CIatan2 tail-jump to it.
+#             Used by the per-enemy briefing intro (asin/acos/atan2 for model angles).
+FORCE_RECOVER = {
+    0x00452BCF,
 }
 FPU_CMP = {'EQ':'==','NE':'!=','B':'<','BE':'<=','A':'>','AE':'>=',
            'L':'<','LE':'<=','G':'>','GE':'>='}
@@ -219,10 +234,13 @@ def _recover_missing_funcs(code_data, cs, ce, ida_fns):
 
     # Pass 2: recursively recover each seed (+ targets it reaches) to a fixpoint.
     recovered = {}
-    work = list(seeds)
+    forced = {s for s in FORCE_RECOVER if cs <= s < ce and s not in entries}
+    work = list(seeds) + list(forced)
     while work:
         s = work.pop()
-        if s in recovered or covered(s):
+        # Forced entries are allowed to overlap an existing body (covered()); normal
+        # seeds are not.
+        if s in recovered or (covered(s) and s not in forced):
             continue
         visited = set(); blocks = [s]; maxend = s
         while blocks:
