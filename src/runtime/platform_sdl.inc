@@ -112,6 +112,13 @@ static void host_sdl_pump(void) {
                 break;
         }
     }
+    /* File-menu one-shots. New Game = synthesize F2 (the game's New-Game key). */
+    if (menu_overlay_take_new_game()) { synq_push(0x0100u, VK_F2); synq_push(0x0101u, VK_F2); }
+    if (menu_overlay_take_save_state())
+        fprintf(stderr, "[sdl] Save State requested -- not yet wired (recomp save states "
+                        "need a re-entrant snapshot of sim memory + CPU/FPU state).\n");
+    if (menu_overlay_take_load_state())
+        fprintf(stderr, "[sdl] Load State requested -- not yet wired.\n");
 }
 
 /* Apply video settings the menu may have changed. */
