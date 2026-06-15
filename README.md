@@ -43,6 +43,27 @@ voxel/span rasterizer with shading, textures and HUD.
 
 ---
 
+## Modern frontend — SDL2 + Dear ImGui menu
+
+An optional SDL2 + [Dear ImGui](https://github.com/ocornut/imgui) frontend (build with
+`-DFURY3_SDL=ON`, or `bash build_sdl.sh`) wraps the game in a resizable window with an
+in-game menu bar — **File** (New Game · Save/Load State · settings), **Video** (scale ·
+nearest/linear filter · v-sync · fullscreen · scanlines), **Audio** (volume · mute), and
+**Controls**, all persisted to `fury3_config.ini`. Press **F1** in-game to toggle it.
+
+| Menu over the game | Controls — keyboard + Xbox-controller binding |
+|:---:|:---:|
+| ![Menu bar](docs/screenshots/6-menu.png) | ![Controls binding](docs/screenshots/7-menu-controls.png) |
+
+The **Controls** panel binds every flight action — pitch, roll, yaw, throttle, fire,
+afterburner, slide — to a **keyboard key and an Xbox-style gamepad button** (click a cell,
+press the input; analog-stick option + dead-zone for pitch/roll). Real joysticks/gamepads
+also work directly: the WINMM `joyGetPos` path is wired to the host's real joystick, so a
+physical flight stick drives the analog controls. (The plain Win32/GDI build remains the
+default; the SDL frontend is opt-in.)
+
+---
+
 ## Why Fury³?
 
 Fury³ was Microsoft's flagship game for the Windows 95 era — a six-degrees-of-freedom

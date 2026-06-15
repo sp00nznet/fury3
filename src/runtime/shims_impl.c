@@ -492,6 +492,14 @@ void imp_MessageBoxA(void) {   /* (hWnd, lpText, lpCaption, uType) */
 
 /* ---- timing: must actually advance or the game's wait loops spin forever ---- */
 void imp_timeGetTime(void)    { extern uint32_t host_hires_ms(void); RET(host_hires_ms()); STDRET(0); }
+/* CreateThread: return a distinct fake handle (not 1) so SetThreadPriority can tell
+ * a thread handle from the GetCurrentProcess pseudo-handle (1). We don't spawn the
+ * thread (the global-register model isn't thread-safe yet). */
+void imp_CreateThread(void) { RET(0x00010000u); STDRET(6); }
+/* SetThreadPriority: the game does SetThreadPriority(GetCurrentProcess(),1) and
+ * aborts ("Cannot raise my priority!  Bool!") if it SUCCEEDS. Fail for the process
+ * pseudo-handle (1), succeed for real thread handles. */
+void imp_SetThreadPriority(void) { uint32_t h = MEM32(g_esp + 4); RET(h == 1u ? 0u : 1u); STDRET(2); }
 /* ---- Joystick: forward to the host's real WINMM joystick (flight controls) ---- */
 void imp_joyGetNumDevs(void) { extern uint32_t host_joy_getnumdevs(void); RET(host_joy_getnumdevs()); STDRET(0); }
 void imp_joyGetPos(void) {     /* (uJoyID, LPJOYINFO) -> JOYINFO{wXpos,wYpos,wZpos,wButtons} */

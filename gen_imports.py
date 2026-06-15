@@ -77,6 +77,10 @@ MANUAL = {
  # joystick: pass through to the real WINMM joystick API so a physical stick /
  # gamepad works (flight controls). Hand-written in shims_impl.c.
  'joyGetNumDevs','joyGetPos','joyGetDevCapsA',
+ # thread/priority: the game sanity-checks SetThreadPriority(GetCurrentProcess(),1)
+ # EXPECTS failure; CreateThread must return a handle distinct from the process
+ # pseudo-handle (1). Hand-written so a gen regen can't revert them to stubs.
+ 'CreateThread','SetThreadPriority',
 }
 
 # Shims that should return a non-zero "success/handle" default so early init code

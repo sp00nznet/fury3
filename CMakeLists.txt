@@ -1,5 +1,15 @@
 cmake_minimum_required(VERSION 3.20)
-project(fury3 C)
+
+# FURY3_SDL=ON builds the SDL2 + Dear ImGui frontend (windowed presentation + an
+# in-game menu: File/Video/Audio/Controls with keyboard + Xbox-controller binding,
+# save states). OFF (default) builds the plain Win32/GDI host. The C++ menu pulls
+# in the C++ language + SDL2; the recomp itself stays C.
+option(FURY3_SDL "Build the SDL2 + Dear ImGui frontend (menu/controls GUI)" OFF)
+if(FURY3_SDL)
+  project(fury3 C CXX)
+else()
+  project(fury3 C)
+endif()
 
 # Static recompilation of Fury3 (1995). Build the runtime + import bridges +
 # the generated lifted code into a single host executable.
@@ -43,4 +53,22 @@ target_compile_options(fury3 PRIVATE -w)
 if(WIN32)
   target_link_options(fury3 PRIVATE -Wl,--image-base,0x70000000)
   target_link_libraries(fury3 PRIVATE gdi32 user32 winmm comdlg32)
+endif()
+
+# ---- SDL2 + Dear ImGui frontend (opt-in) ----
+if(FURY3_SDL)
+  set(CMAKE_CXX_STANDARD 17)
+  find_package(SDL2 REQUIRED)
+  set(IMGUI ${CMAKE_SOURCE_DIR}/frontend/third_party/imgui)
+  target_sources(fury3 PRIVATE
+    src/runtime/menu_overlay.cpp
+    ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
+    ${IMGUI}/backends/imgui_impl_sdl2.cpp ${IMGUI}/backends/imgui_impl_sdlrenderer2.cpp)
+  target_include_directories(fury3 PRIVATE ${IMGUI} ${IMGUI}/backends ${SDL2_INCLUDE_DIRS})
+  target_compile_definitions(fury3 PRIVATE FURY3_SDL=1)
+  target_link_libraries(fury3 PRIVATE ${SDL2_LIBRARIES} SDL2::SDL2)
+  set_source_files_properties(
+    ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
+    ${IMGUI}/backends/imgui_impl_sdl2.cpp ${IMGUI}/backends/imgui_impl_sdlrenderer2.cpp
+    src/runtime/menu_overlay.cpp PROPERTIES COMPILE_OPTIONS "-w")
 endif()

@@ -62,10 +62,8 @@ extern void imp_GetVersion(void);  /* KERNEL32.dll!GetVersion - hand-written in 
 extern void imp_GlobalMemoryStatus(void);  /* KERNEL32.dll!GlobalMemoryStatus - hand-written in shims_impl.c */
 extern void imp_LoadLibraryA(void);  /* KERNEL32.dll!LoadLibraryA - hand-written in shims_impl.c */
 extern void imp_GetProcAddress(void);  /* KERNEL32.dll!GetProcAddress - hand-written in shims_impl.c */
-/* KERNEL32.dll!CreateThread  (6 args) */
-static void imp_CreateThread(void) { IMPORT_STUB("CreateThread"); RET(1); STDRET(6); }
-/* KERNEL32.dll!SetThreadPriority  (2 args) */
-static void imp_SetThreadPriority(void) { IMPORT_STUB("SetThreadPriority"); RET(1); STDRET(2); }
+extern void imp_CreateThread(void);  /* KERNEL32.dll!CreateThread - hand-written in shims_impl.c */
+extern void imp_SetThreadPriority(void);  /* KERNEL32.dll!SetThreadPriority - hand-written in shims_impl.c */
 /* KERNEL32.dll!GetCurrentProcess  (0 args) */
 static void imp_GetCurrentProcess(void) { IMPORT_STUB("GetCurrentProcess"); RET(1); STDRET(0); }
 /* KERNEL32.dll!LoadModule  (2 args) */

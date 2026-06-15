@@ -276,8 +276,19 @@ int host_translate_accel(uint32_t accelVA, uint32_t lpMsg) {
     return 0;
 }
 
+#ifdef FURY3_SDL
+#include "platform_sdl.inc"
+#endif
+
 uint32_t host_create_window(uint32_t title_va) {
     char title[128]; sim_read_str(title_va, title, sizeof(title));
+#ifdef FURY3_SDL
+    /* SDL2 + Dear ImGui frontend: SDL owns the window/present; the game's HWND is a
+     * benign non-null fake (its GDI calls are shimmed; we present via SDL). */
+    host_sdl_init(title);
+    g_hwnd = (HWND)(uintptr_t)0x1;
+    return H_HWND;
+#endif
     if (!title[0]) snprintf(title, sizeof(title), "Fury3 (recompiled)");
     WNDCLASSA wc; memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = fury3_wndproc;
@@ -409,6 +420,11 @@ void host_dump_voxel(const char* path, uint32_t table) {
 /* Blit the 8-bit DIB to the window, scaled to the client area. */
 void host_blit(void) {
     if (!g_hwnd || !g_dib_buf) return;
+#ifdef FURY3_SDL
+    host_frame_throttle();
+    host_sdl_present(g_dib_buf);
+    return;
+#endif
     host_frame_throttle();   /* the true per-frame present: every render loop blits,
                               * even those that never pump messages (enemy-intro,
                               * fly-in, flight) — keeps the game's timeGetTime-derived
@@ -463,6 +479,9 @@ static int is_input_msg(UINT m) {
 }
 
 void host_present_tick(void) {
+#ifdef FURY3_SDL
+    host_sdl_pump();           /* drain SDL events -> menu + synthetic game input */
+#endif
     host_frame_throttle();     /* present = reliable per-frame boundary for ALL render
                                 * loops (briefing, enemy-intro, flight) — many of them
                                 * never hit the PeekMessage shim, so without this their
@@ -496,9 +515,15 @@ void host_present_tick(void) {
                   : (new_game_started ? VK_RETURN : 0);
         if (vk) {
             last_key = host_millis();
+#ifdef FURY3_SDL
+            /* No real Win32 queue in SDL mode (headless auto-start): push the
+             * synthetic New-Game F2 / Enter straight into the game's input queue. */
+            synq_push(0x0100u, (uint32_t)vk); synq_push(0x0101u, (uint32_t)vk);
+#else
             LPARAM sc = (LPARAM)(MapVirtualKeyA((UINT)vk, 0) << 16);
             PostMessageA(g_hwnd, WM_KEYDOWN, vk, sc | 1);
             PostMessageA(g_hwnd, WM_KEYUP,   vk, sc | 0xC0000001);
+#endif
             { static int logged_ng = 0; if (vk == VK_F2 && !logged_ng) { logged_ng = 1; fprintf(stderr, "[input] injecting F2 (New Game) until flag set\n"); }
               if (vk == VK_RETURN) { static int once=0; if(!once){once=1; fprintf(stderr,"[input] New Game started; nudging with Enter\n"); } } }
         }
@@ -586,6 +611,17 @@ static void host_drain_noninput(void) {
 /* Deliver the next queued INPUT message to the game's MSG struct (sim memory),
  * remapping the host HWND to the game's fake handle. Returns 1 if delivered. */
 int host_peek_game_msg(uint32_t lpMsg, int remove) {
+#ifdef FURY3_SDL
+    /* Deliver synthetic Win32 key messages built from SDL input by host_sdl_pump. */
+    { uint32_t msg, vk;
+      if (!synq_get(&msg, &vk, remove)) return 0;
+      if (msg == 0x0100u && vk == VK_ESCAPE) g_quit = 1;
+      if (lpMsg) {
+          MEM32(lpMsg + 0) = H_HWND; MEM32(lpMsg + 4) = msg; MEM32(lpMsg + 8) = vk;
+          MEM32(lpMsg + 12) = 0; MEM32(lpMsg + 16) = 0; MEM32(lpMsg + 20) = 0; MEM32(lpMsg + 24) = 0;
+      }
+      return 1; }
+#endif
     host_drain_noninput();
     MSG m;
     if (!g_hwnd || !PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE)) return 0;
