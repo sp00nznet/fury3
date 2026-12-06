@@ -7,7 +7,7 @@ IDA, no seeds. About a minute; skipped when the catalog exists.
 
     py -3 tools/catalog.py                    # game/FURY3.EXE -> work/fury3.functions.json
     py -3 tools/catalog.py --force            # again
-    py -3 tools/catalog.py --exe X --name N   # another executable (hellbender)
+    py -3 tools/catalog.py --exe X --name N   # another executable
 """
 import argparse
 import os

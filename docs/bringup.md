@@ -157,6 +157,14 @@ This was checked on Debian 13 i386 (gcc 14), the issue #1 reporter's system.
   sound.
 - **`--classic`:** the game's own window, with no presenter and no pad.
 
+The proof run (`p1`, test VM, 2026-12-06) was muted and used `--res
+1280x960`. It went through New Game into mission 1. At 100 s, `--fake-pad`
+pushed the left stick right, then pressed A at 108 s and pushed the left stick
+up at 115 s. The shots show the ship banking, the fire stream, then a climb
+into the sky (`docs/screenshots/pad.png`). The `--wav` tap saved 156.6 s of
+11025 Hz 8-bit mono. Its loudness is about 22 RMS (around the 128 midpoint) at
+the title, and 35 to 47 RMS in flight.
+
 ## Testing on netlab
 
 - The build runs on the farm: `netlab build fury3 --slot fury3`. The catalog
@@ -166,3 +174,14 @@ This was checked on Debian 13 i386 (gcc 14), the issue #1 reporter's system.
   come back to `work/runs/`.
 - The Linux build was proven on the builder, in a Debian 13 i386 root
   (`SDL_VIDEODRIVER=dummy`). The Linux test VM (linuxbox) did not resolve.
+
+Fresh-clone proofs, 2026-12-06, both from GitHub at 1f04451:
+
+- **Linux:** in the Debian 13 i386 root, `./setup.sh --yes --game-dir ...`.
+  It cloned pcrecomp, cataloged (3,070 functions, 78.4%), lifted (0 errors)
+  and built `build-linux/fury3`. A headless run then went from the title
+  through F2 and the briefing into mission 1.
+- **Windows:** on the test VM, `tools\setup.ps1 -Yes -GameDir ...` as
+  recomp-launcher runs it (`RECOMP_LAUNCHER=1`). It took 5 steps, built
+  `build\fury3.exe` and made `Fury3.lnk`. A headless run of that build went
+  through the same path into mission 1.

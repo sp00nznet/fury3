@@ -57,6 +57,8 @@ All of these come from the recompiled game, in headless runs on netlab.
   plays.
 - **`--classic`:** the game as it was, in its own window.
 
+![The pad alone, --fake-pad on the test VM, at 1280x960: left stick right (top left), A fires (top right), left stick up (bottom left), then free flight](docs/screenshots/pad.png)
+
 ## Getting Started
 
 You need **your own Fury3**. Use the folder its CD's setup made (`C:\FURY3`,
