@@ -23,10 +23,10 @@ SOFTWARE.
 ---------------------------------------------------------------------------
 Scope
 
-The MIT licence above covers the code in this repository: the analysis and
-extraction tools, the x86->C lifter, the recompilation runtime, the SDL2
-frontend, the build files, and the documentation. This is what the README has
-declared all along; the file was simply never added.
+The MIT licence above covers the code in this repository: the hosts, the
+catalog and lift scripts, the setup scripts, the build files, and the
+documentation. The lifter and the runtimes are pcrecomp's, under its own MIT
+licence.
 
 It does NOT and cannot cover Fury3 itself. FURY3.EXE, its DLLs and its data
 files are not distributed here, and you need a legitimate copy of the game to

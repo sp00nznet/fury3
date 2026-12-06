@@ -1,7 +1,13 @@
-# Fury³ recompilation — progress log
+# Fury³ recompilation — progress log (June 2026, the IDA-seeded pipeline)
 
-Newest first. This is the running diary of the recompilation. For the high-level
-state and how to build, see the [README](../README.md).
+**History.** This is the diary of the first pipeline: IDA function bounds, an
+older pcrecomp layout, a hand-written import bridge and an SDL2 + Dear ImGui
+frontend. All of that was replaced in December 2026 by pcrecomp main's
+`disasm32` + `drive32` lift, `runtime/native32` and `runtime/win32hle` (see
+[bringup.md](bringup.md)). Files and tools named below may no longer exist.
+
+Newest first. For the current state and how to build, see the
+[README](../README.md).
 
 ### 2026-06-14 — Phase 8: lifter CF investigation closed (kept conservative)
 Investigated the long-standing `cmp → CF` lifter imprecision: the carry flag is

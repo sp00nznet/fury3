@@ -1,37 +1,44 @@
-# --- Original game binary & assets: NEVER commit (copyright) ---
+# --- The game: never committed (copyright) ---
+game
+game/
+gamedata/
+analysis/
 *.EXE
 *.exe
 *.DLL
 *.dll
-analysis/FURY3.EXE
+*.POD
+*.pod
+*.HLP
 *.zip
 *.iso
 *.bin
 
-# --- Build output ---
+# --- Generated from your copy: never committed ---
+work/
+src/recomp/gen/
+*.bmp
+*.ppm
+*.wav
+frame_*.png
+
+# --- Build output, setup's ---
 build/
+build-*/
 *.o
 *.obj
 *.a
 *.lib
 *.pdb
 *.ilk
+setup.log
+*.lnk
+fury3-recomp.ini
 
-# --- Generated lift output (large; regenerated from the binary) ---
-src/recomp/gen/
-
-# --- Derived analysis artifacts (regenerated from your binary; not redistributed) ---
-analysis/*.json
-analysis/*.csv
-
-# --- Editor / OS cruft ---
+# --- Editor / OS ---
 .vs/
 .vscode/
 *.user
 Thumbs.db
 .DS_Store
-
-# Extracted game assets (copyright; regenerate from your Fury3 CD/zip)
-gamedata/
-frame_*.bmp
-frame_*.png
+Fury3.sh

@@ -1,232 +1,172 @@
-# Fury³ — Static Recompilation
+# Fury3: Static Recompilation
 
-```
-   ███████╗██╗   ██╗██████╗ ██╗   ██╗██████╗
-   ██╔════╝██║   ██║██╔══██╗╚██╗ ██╔╝╚════██╗
-   █████╗  ██║   ██║██████╔╝ ╚████╔╝  █████╔╝
-   ██╔══╝  ██║   ██║██╔══██╗  ╚██╔╝   ╚═══██╗
-   ██║     ╚██████╔╝██║  ██║   ██║   ██████╔╝
-   ╚═╝      ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚═════╝
-        outrun the fury · 1995 · reborn
-```
-
-**A from-the-binary static recompilation of _Fury³_ (1995) — Microsoft's Windows 95
-launch-era arcade flight shooter — into clean, native, modern C.**
-
-No DOSBox. No Win32s. No emulation. We disassemble the original 645 KB executable,
-lift it to C, shim its handful of OS calls onto SDL2, and rebuild it as a real
-program you can compile and run on Windows 11, Linux, or a Raspberry Pi.
-
-> Part of the [pcrecomp](https://github.com/sp00nznet) family of PC static-recompilation
-> projects (civ · elfish · gta · recoil · crimsonskies · black & white · …).
-
----
-
-## It runs — from title to flying the canyon
-
-The recompiled binary boots straight through Microsoft's original front-end and into
-the mission. These are captured live from the recompiled `FURY3.EXE` (no emulator):
-
-| New Game / title | Mission briefing | Enemy tactical intros |
-|:---:|:---:|:---:|
-| ![Title screen](docs/screenshots/1-menu.png) | ![Mission briefing](docs/screenshots/2-briefing.png) | ![Enemy tactical intro](docs/screenshots/3-enemy-intros.png) |
-| The animated *Microsoft Fury³* title. | The 3D briefing — starfield, the rotating Bion sphere, story crawl. | Per-enemy tactical briefings with the live 3D scene. |
-
-| Fly-in | Flying the canyon |
-|:---:|:---:|
-| ![Fly-in to the canyon](docs/screenshots/4-flyin.png) | ![Flying the canyon](docs/screenshots/5-canyon-flight.png) |
-| The approach into the level — the voxel landscape. | Live flight: textured terrain, water, and the full HUD (objective, distance, weapon, sector, shield bar, radar). |
-
-The full pipeline runs natively: **boot → title → New Game → 3D briefing → enemy
-tactical intros → fly-in → flying the canyon**, all rendered through the original
-voxel/span rasterizer with shading, textures and HUD.
-
----
-
-## Modern frontend — SDL2 + Dear ImGui menu
-
-An optional SDL2 + [Dear ImGui](https://github.com/ocornut/imgui) frontend (build with
-`-DFURY3_SDL=ON`, or `bash build_sdl.sh`) wraps the game in a resizable window with an
-in-game menu bar — **File** (New Game · Save/Load State · settings), **Video** (scale ·
-nearest/linear filter · v-sync · fullscreen · scanlines), **Audio** (volume · mute), and
-**Controls**, all persisted to `fury3_config.ini`. Press **F1** in-game to toggle it.
-
-| Menu over the game | Controls — keyboard + Xbox-controller binding |
-|:---:|:---:|
-| ![Menu bar](docs/screenshots/6-menu.png) | ![Controls binding](docs/screenshots/7-menu-controls.png) |
-
-The **Controls** panel binds every flight action — pitch, roll, yaw, throttle, fire,
-afterburner, slide — to a **keyboard key and an Xbox-style gamepad button** (click a cell,
-press the input; analog-stick option + dead-zone for pitch/roll). Real joysticks/gamepads
-also work directly: the WINMM `joyGetPos` path is wired to the host's real joystick, so a
-physical flight stick drives the analog controls. (The plain Win32/GDI build remains the
-default; the SDL frontend is opt-in.)
-
----
-
-## Why Fury³?
-
-Fury³ was Microsoft's flagship game for the Windows 95 era — a six-degrees-of-freedom
-canyon-blasting shooter built by **Terminal Reality** on the same voxel-landscape
-"fury" engine that powered _Terminal Velocity_ and later _Hellbender_. It came on the
-disc that taught a generation of PCs what "multimedia" meant. Then Win32s, GDI, and
-`waveOut` aged out from under it, and it became a pain to run.
-
-But here's the thing that makes it a *perfect* recompilation target — we cracked open
-the binary and it is **astonishingly clean**:
-
-| | |
-|---|---|
-| **Format** | PE32, i386, Windows GUI |
-| **Size** | 645,120 bytes — a single self-contained `FURY3.EXE` |
-| **Code** | ~383 KB in `.text` (one `.text` section, no packing, no DRM) |
-| **Linker** | Microsoft Link 2.55 (1995) — early, predictable codegen |
-| **Built** | 1995-08-14 — three weeks before Windows 95 shipped |
-| **OS surface** | **160 imports across just 5 DLLs** |
-
-And those five DLLs are the whole story:
-
-```
-GDI32     →  CreateDIBSection + StretchBlt          the entire renderer is a
-             SetDIBColorTable + CreatePalette        software rasterizer that draws
-                                                      into a memory DIB, then blits it
-USER32    →  window, message loop, keyboard/mouse    input + window
-KERNEL32  →  file I/O, memory, GetPrivateProfile*    files + the .INI config
-WINMM     →  waveOut* (raw PCM streaming)            audio
-comdlg32  →  GetOpenFileName  (3 calls)              load/save dialog
-```
-
-There is **no DirectDraw, no WinG, no DCI, no DirectSound** — nothing exotic. The 3D
-engine renders the world into an off-screen 8-bit DIB and `StretchBlt`s it to the
-window. That means the *entire* operating-system dependency of this game maps onto a
-few hundred lines of SDL2:
-
-- the DIB framebuffer → an `SDL_Texture` we upload each frame
-- the palette → `SDL_SetPaletteColors`
-- `waveOut` PCM → `SDL_AudioStream`
-- the message loop → `SDL_PollEvent`
-
-The hard part of the game — the renderer, the physics, the AI, the mission logic —
-is *self-contained 386 code with no OS entanglement*. That's exactly what static
-recompilation eats for breakfast.
-
----
+Static recompilation of **Fury3** (Terminal Reality for Microsoft, 1995), the
+Windows 95 flight shooter on Terminal Reality's voxel-terrain engine, from
+its shipping `FURY3.EXE` to native C. A 32-bit host runs the lifted game on
+Windows, through Windows' own DLLs, and on Linux, through pcrecomp's own
+Win32 layer, with no Wine. No emulator, and nothing from IDA: every line
+comes from the binary, through the
+[pcrecomp](https://github.com/sp00nznet/pcrecomp) toolchain on its `main`
+branch.
 
 ## Status
 
-🟢 **Playable — boots to flight.** The recompiled binary runs the whole pipeline
-natively, no emulator: **boot → title → New Game → 3D briefing → enemy tactical intros
-→ fly-in → flying the canyon**, rendered through the original voxel/span rasterizer with
-shading, textures and HUD. It took **nine lifter fixes** to get here (`fs:` segments,
-`ret` stack cleanup, flag-operand snapshots, intra-function jump tables,
-`repne scasb`/`strlen`, the **global x87 FPU stack**, the FPU `st(i)` index base, and
-the `fstp st(i)` pop semantics) — every one pushed back upstream to the shared
-[pcrecomp toolbox](https://github.com/sp00nznet).
+**v0.1.0, pre-alpha.** From a fresh clone it builds on Windows and on Linux
+and plays from the title through New Game, the briefing and into mission 1,
+on both. It has the presenter's window, a pad and sound. Saving, the later
+missions and the movies are untested.
 
-| Phase | What | State |
-|------:|------|:-----:|
-| 0 | Reconnaissance — PE analysis, import map, engine ID | ✅ done |
-| 1 | Disassembly — IDA + disasm32 function recovery | ✅ done |
-| 2 | Classification — call graph, subsystems, hot path | ✅ done |
-| 3 | Lift to C — 1,945 funcs → C, compiles to objects | ✅ done |
-| 4 | Shim layer — runtime + 160 import bridges | ✅ done |
-| 5 | Build & link — single exe, 0 errors | ✅ done |
-| 6 | Bring-up — boots through CRT/WinMain/window into main loop | ✅ done |
-| 7 | First pixels — real I/O + assets + DIB render | ✅ done |
-| 8 | Playable — input, New Game, briefing, **flying the canyon** | ✅ done |
-| 9 | Frontend — SDL2 + Dear ImGui menu, real joystick | ✅ done |
+| Stage | State |
+|---|---|
+| Version recompiled | `FURY3.EXE`, 645,120 bytes, MS Link 2.55, 1995-08-14; no copy protection |
+| Lift | 3,070 functions in the dispatch table (1,887 lifted, 1,183 alias entries), 78.4% of `.text`, **0 errors**; pcrecomp `disasm32` and `drive32`, no IDA |
+| Windows | `runtime/native32`: the title, Quick Help, New Game (F2), Pilot Registration, the briefing and mission 1 in flight, headless on the test VM |
+| Linux | `runtime/win32hle`, gcc `-m32` + SDL2: the same path into mission 1, headless on Debian 13 i386 |
+| Window | pcrecomp's presenter: any window size (the game's 320x200 picture, sharp, 4:3), F11/Alt+Enter, F10, `fury3-recomp.ini`; `--classic` is the game's own window |
+| Pad | an XInput pad as the game's joystick (its own flight model and bindings), proven with `--fake-pad` |
+| Sound | the game's own 11 kHz mix through waveOut; a muted run's `--wav` tap proves it (Windows; Linux is silent for now) |
+| Setup | `Setup.cmd` (Windows) and `setup.sh` (Linux), each proven from a fresh clone on netlab |
 
-The full diary of how each phase was solved is in **[docs/PROGRESS.md](docs/PROGRESS.md)**.
+[docs/bringup.md](docs/bringup.md) logs each wall and its fix.
 
-### Known limitations
+## Screenshots
 
-- **Audio is stubbed.** The game's mixer runs on a `waveOut` worker thread; wiring it up
-  needs thread-local CPU/FPU register state in the recomp, which isn't in place yet.
-- **Save/Load State** is exposed in the SDL menu but not wired — recomp save states need
-  a re-entrant snapshot of sim memory + CPU/FPU state.
-- **Conservative carry-flag model.** The lifter tracks CF in a running variable that
-  `cmp`/`sub`/`add` don't publish into. Making it precise deterministically breaks the
-  New-Game → briefing transition (the recomp sits in a self-consistent equilibrium), so
-  it's left conservative; the one gameplay-affecting case (the cheat reader) is host-shimmed.
-  See [docs/PROGRESS.md](docs/PROGRESS.md).
-- **Intermittent dt=0 freeze** on roughly 1 run in 5 — the briefing occasionally stalls
-  before flight; relaunching clears it.
+All of these come from the recompiled game, in headless runs on netlab.
 
----
+| Title | Briefing | Mission 1 |
+|:---:|:---:|:---:|
+| ![The title](docs/screenshots/title.png) | ![A briefing](docs/screenshots/briefing.png) | ![Mission 1](docs/screenshots/mission1.png) |
 
-## How it works
+![Mission 1 on Linux (win32hle, Debian 13 i386)](docs/screenshots/linux-mission1.png)
 
-This repo doesn't ship game assets — bring your own original `FURY3.EXE` and data
-files. What lives here is the machinery that turns that binary into source:
+## What the remaster adds
+
+- **Its window:** pcrecomp's shared presenter. The window is resizable to any
+  size. The game's picture keeps its 4:3 shape and is scaled sharp, with no
+  blur. F11 or Alt+Enter gives borderless fullscreen. F10 opens the settings
+  (scaling, the pad, the window). The window's place and size are kept in
+  `fury3-recomp.ini` beside the program.
+- **An Xbox pad:** it drives the game's own joystick code, so the analog
+  flight model and the game's button settings apply.
+  - Left stick: pitch and yaw.
+  - A or RT: fire. B: next weapon.
+  - RB and LB: throttle up and down.
+  - Right stick: roll.
+  - Y: Enter. Start: Esc.
+- **Sound:** the game's own effects and music. `--wav FILE` saves what it
+  plays.
+- **`--classic`:** the game as it was, in its own window.
+
+## Getting Started
+
+You need **your own Fury3**. Use the folder its CD's setup made (`C:\FURY3`,
+with `FURY3.EXE` and `system\FURY3.POD`), or a copy of that folder. Nothing
+from the game is in this repository or downloaded for you. The lifted C is
+generated on your machine, into the gitignored `src/recomp/gen/`.
+
+### The installer
+
+Download the installer from the
+[latest release](https://github.com/sp00nznet/fury3/releases/latest) and run
+it, then point it at your Fury3 folder. It downloads this repository and runs
+the setup script below, so you end up with the same build.
+
+### The setup script
+
+**Windows:**
+
+1. Download this repository: the green **Code** button, then **Download ZIP**.
+   Unzip it somewhere with 1 GB free.
+2. Double-click **`Setup.cmd`**.
+3. Play with the **`Fury3`** shortcut in that folder.
+
+The script:
+
+- checks for Python 3.10+ (with `pefile` and `capstone`), git, and the Visual
+  Studio 2022 C++ tools, and **asks** before installing any that are missing;
+- clones pcrecomp next to the repository;
+- finds the game, or asks for its folder (`Setup.cmd -GameDir D:\FURY3` skips
+  the question, and `-Yes` answers every install question);
+- catalogs, lifts and builds `build\fury3.exe`, which takes about 10 minutes
+  the first time.
+
+A rerun skips the steps already done. If the script stops, it says why, and
+the details are in `setup.log`.
+
+**Linux:** `./setup.sh --game-dir ~/FURY3`. It does the same steps and builds
+`build-linux/fury3`. It does not install packages: if any are missing, it
+lists them with the `apt`, `dnf` or `pacman` command, then stops. When it
+finishes, it leaves `Fury3.sh`, which starts the game.
+
+### Step by step
+
+Windows needs Python 3.10+ with `pefile` and `capstone`, and Visual Studio
+2022's C++ x86 tools. Clone pcrecomp next to this folder as `pcrecomp`, or
+set `PCRECOMP` to a pcrecomp checkout. Then:
 
 ```
-fury3/
-  analysis/        the target binary + raw analysis artifacts (gitignored)
-  config/          pe_analysis.json and pipeline configuration
-  docs/            PLAN.md (the approach) + PROGRESS.md (the diary) + PHASE*.md
-  src/recomp/gen/  (generated) lifted C — produced by run_lift.py
-  src/runtime/     hand-written runtime + import shims + SDL frontend
-  run_lift.py      driver: IDA bounds → lift32 → src/recomp/gen/
-  gen_imports.py   generates the 160 import bridges
-  CMakeLists.txt   build (GDI default; -DFURY3_SDL=ON for the SDL/imgui frontend)
+mklink /J game C:\FURY3
+py -3 tools\catalog.py     & rem the function catalog, about a minute
+py -3 run_lift.py          & rem the C, under a minute
+build.cmd                  & rem build\fury3.exe
+build\fury3.exe --run
 ```
 
-The recompilation pipeline, all from the shared [pcrecomp toolbox](https://github.com/sp00nznet):
+`catalog.py` should print disasm32's function count and coverage. The last
+line of `run_lift.py` should read `3070 functions in the dispatch table, lift
+errors 0`. `build\fury3.exe` without `--run` maps and binds the game, then
+stops.
+
+Linux (Debian 13 or Ubuntu):
 
 ```
-FURY3.EXE
-   │  pe_analyze.py            ← Phase 0 (done): sections, imports, entry point
-   ▼
-   │  disasm32.py              ← Phase 1: recursive-descent x86-32 disassembly
-   ▼
-   │  callgraph + bounds       ← Phase 2: function recovery, classification
-   ▼
-   │  lift32.py                ← Phase 3: x86 → readable C, one function at a time
-   ▼
-   │  compat/ (GDI→SDL2 …)     ← Phase 4: replace the 5 DLLs with a thin shim
-   ▼
-CMake + your C compiler        ← Phase 5+: build, link, run
+sudo dpkg --add-architecture i386 && sudo apt update
+sudo apt install gcc-multilib cmake ninja-build pkg-config git python3-pefile python3-capstone \
+     fonts-liberation libsdl2-dev:i386 libsdl2-ttf-dev:i386
+git clone https://github.com/sp00nznet/pcrecomp ../pcrecomp
+ln -s ~/FURY3 game
+python3 tools/catalog.py
+python3 run_lift.py
+./build-linux.sh           # build-linux/fury3
+build-linux/fury3 --run
 ```
 
-Read the full battle plan in **[docs/PLAN.md](docs/PLAN.md)**.
+Common trip-ups:
 
----
+- On Windows, `python` may open the Microsoft Store; `py -3` does not.
+- A Python installed just now needs a new terminal window before it is on
+  PATH.
+- The game folder needs `FURY3.EXE` and the `system` folder from the CD's
+  setup. The CD alone is not enough if it has no `system` folder.
 
-## Building
+## Usage
 
-You provide your own legally-obtained `FURY3.EXE` (this repo ships **no** game code or
-assets). Generate the C, then build.
-
-```bash
-# 1. lift the binary to C  (needs Python 3.11 + capstone; IDA bounds are vendored)
-py -3.11 run_lift.py          # -> src/recomp/gen/recomp_*.c
-py -3.11 gen_imports.py       # -> src/runtime/imports_gen.c
-
-# 2a. plain Win32 / GDI build (default)
-cmake -B build -G Ninja
-cmake --build build
-./build/fury3 analysis/FURY3.EXE --run
-
-# 2b. SDL2 + Dear ImGui frontend (windowed + in-game menu / controls)
-cmake -B build -G Ninja -DFURY3_SDL=ON      # or: bash build_sdl.sh
-cmake --build build
+```
+build\fury3.exe --run                   the game, in the presenter's window
+build\fury3.exe --run --classic         the game's own window, as in 1995
+build\fury3.exe --run --res 1280x960    a larger screen for the game to draw into
+build\fury3.exe --run --no-pad          leave the joystick to Windows
+build\fury3.exe --run --wav out.wav     save what the game plays
 ```
 
-The game also needs its data (the POD archives unpacked via `tools/extract_pod.py`);
-point the runtime at them as described in `docs/PLAN.md`.
+The test options, which work the same on both hosts:
 
----
+- `--headless`: run on a private desktop, with no window.
+- `--watchdog S`: stop after S seconds.
+- `--key VK@S`: press a key at second S.
+- `--shot S FILE`: save a screenshot at second S.
 
-The full phase-by-phase progress diary lives in **[docs/PROGRESS.md](docs/PROGRESS.md)**.
+The Windows host also has `--fake-pad S MS BUTTONS LX LY RX RY LT RT`, a
+scripted pad, and `PCRECOMP_MUTE=1`, which mutes the run.
 
----
+## Building from source
+
+See Step by step above. On netlab, `netlab build fury3 --slot fury3` builds
+it on the farm. `tools/vm.sh` runs a build on the test VM, headless and
+muted. Both are described in [docs/bringup.md](docs/bringup.md).
 
 ## License
 
-Tooling and original code in this repo: MIT. _Fury³_ and all its assets are property
-of their respective owners; none are included here. This is a preservation and
-interoperability project.
-
----
-
-*"everything old is new again." — built with stubbornness by [sp00nznet](https://github.com/sp00nznet)*
+MIT for this repository's own code ([LICENSE](LICENSE)). Fury3 is © 1995
+Microsoft Corporation and Terminal Reality, Inc. None of its files, and
+nothing generated from them, is in this repository.
